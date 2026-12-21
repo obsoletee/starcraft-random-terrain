@@ -1,57 +1,29 @@
 import type { PluginApi } from "@scm-js/plugin-api";
 import { generateNaturalTerrain } from "./src/core/terrain.js";
 
-function formatTileset(value: string | undefined): string {
-  return value ?? "—";
-}
-
-export default function activate(api: PluginApi): void {
-  api.menu.add("Tools", {
-    label: "Random Terrain Generator…",
-    run: () => openGeneratorDialog(api),
-  });
-}
-
 function openGeneratorDialog(api: PluginApi): void {
   const w = api.ui.widgets;
   const seedInput = w.number({ value: 20261221, min: 0, max: 4294967295 });
-  const preview = generateNaturalTerrain(64, 64, Number(seedInput.value));
-  const waterPercent = Math.round(
-    (preview.cells.filter((cell) => cell.water).length / preview.cells.length) * 100,
-  );
-
   const current = api.document.info();
   const currentInfo = current
     ? [
         `Name: ${current.name}`,
         `Size: ${current.width} × ${current.height}`,
-        `Tileset: ${formatTileset(current.tileset)}`,
+        `Tileset: ${current.tileset}`,
         `Modified: ${current.modified ? "yes" : "no"}`,
       ]
     : ["No map is currently open."];
 
-  const summary = api.ui.el(
-    "pre",
-    {
-      style: {
-        whiteSpace: "pre-wrap",
-        fontFamily: "monospace",
-        lineHeight: "1.5",
-        padding: "10px",
-        borderRadius: "6px",
-        background: "var(--surface-2, rgba(127,127,127,.12))",
-      },
+  const summary = api.ui.el("pre", {
+    style: {
+      whiteSpace: "pre-wrap",
+      fontFamily: "monospace",
+      lineHeight: "1.5",
+      padding: "10px",
+      borderRadius: "6px",
+      background: "var(--surface-2, rgba(127,127,127,.12))",
     },
-    [
-      "CURRENT DOCUMENT",
-      ...currentInfo,
-      "",
-      "MODEL PREVIEW (64 × 64)",
-      `Seed: ${seedInput.value}`,
-      `Water coverage: ${waterPercent}%`,
-      `Cells: ${preview.cells.length}`,
-    ].join("\n"),
-  );
+  });
 
   const refreshPreview = (): void => {
     const model = generateNaturalTerrain(64, 64, Number(seedInput.value));
@@ -67,6 +39,7 @@ function openGeneratorDialog(api: PluginApi): void {
     ].join("\n");
   };
 
+  refreshPreview();
   seedInput.addEventListener("change", refreshPreview);
 
   api.ui.dialog({
@@ -87,13 +60,20 @@ function openGeneratorDialog(api: PluginApi): void {
         primary: true,
         run: async () => {
           try {
-            await api.document.create({
+            const created = await api.document.create({
               width: 128,
               height: 128,
               tileset: "jungle",
               name: "Terrain Generator Test",
               into: "new",
             });
+
+            if (!created) {
+              await api.ui.alert("The editor did not open the test map.", {
+                title: "Terrain integration test",
+              });
+              return false;
+            }
 
             const loaded = await api.tileset.load();
             const terrainTypes = loaded ? api.terrain.types() : [];
@@ -131,9 +111,17 @@ function openGeneratorDialog(api: PluginApi): void {
               `The test map could not be created or inspected.\n\n${detail}`,
               { title: "Terrain integration error" },
             );
+            return false;
           }
         },
       },
     ],
+  });
+}
+
+export default function activate(api: PluginApi): void {
+  api.menu.add("Tools", {
+    label: "Random Terrain Generator…",
+    run: () => openGeneratorDialog(api),
   });
 }
