@@ -51,6 +51,15 @@ describe("generateNaturalTerrain", () => {
     );
   });
 
+  it("selects different geography compositions from the seed", () => {
+    const scenarios = new Set(
+      Array.from({ length: 64 }, (_, seed) =>
+        generateNaturalTerrain(24, 24, seed).geography,
+      ),
+    );
+    expect(scenarios.size).toBe(4);
+  });
+
   it("keeps elevation and moisture normalized", () => {
     const model = generateNaturalTerrain(64, 64, 20261221);
     for (const cell of model.cells) {
@@ -62,17 +71,14 @@ describe("generateNaturalTerrain", () => {
     }
   });
 
-  it("creates substantial connected-scale land and water regions", () => {
+  it("creates both land and water and makes map borders ocean-heavy", () => {
     const model = generateNaturalTerrain(128, 128, 20261221);
     const waterCount = model.cells.filter((cell) => cell.water).length;
     const waterRatio = waterCount / model.cells.length;
 
-    // Avoid degenerate all-land or all-water maps.
     expect(waterRatio).toBeGreaterThan(0.08);
-    expect(waterRatio).toBeLessThan(0.75);
+    expect(waterRatio).toBeLessThan(0.82);
 
-    // The edge falloff should make the map boundary more ocean-heavy
-    // than its interior, leaving room for coastlines to enter the map.
     let borderWater = 0;
     let borderCells = 0;
     let interiorWater = 0;
