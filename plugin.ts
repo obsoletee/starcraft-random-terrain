@@ -132,7 +132,7 @@ function openGeneratorDialog(
               MAP_WIDTH,
               MAP_HEIGHT,
               Number(seedInput.value),
-              { seaLevel: 0.30 },
+              { waterRatio: 0.07, ridgeRatio: 0.13, raisedRatio: 0.30 },
             );
 
             // Always create a new document. Never paint the user's active map.
