@@ -51,13 +51,39 @@ describe("generateNaturalTerrain", () => {
     );
   });
 
-  it("selects different geography compositions from the seed", () => {
-    const scenarios = new Set(
-      Array.from({ length: 64 }, (_, seed) =>
-        generateNaturalTerrain(24, 24, seed).geography,
+  it("generates mostly land with some water across a range of seeds", () => {
+    for (let seed = 0; seed < 24; seed += 1) {
+      const model = generateNaturalTerrain(64, 64, seed);
+      const waterRatio =
+        model.cells.filter((cell) => cell.water).length /
+        model.cells.length;
+
+      expect(waterRatio).toBeGreaterThan(0.05);
+      expect(waterRatio).toBeLessThan(0.48);
+    }
+  });
+
+  it("does not force ocean along the map borders by default", () => {
+    const model = generateNaturalTerrain(96, 96, 20261221);
+    const edges = [
+      Array.from({ length: model.width }, (_, x) => model.cells[x]),
+      Array.from(
+        { length: model.width },
+        (_, x) => model.cells[(model.height - 1) * model.width + x],
       ),
-    );
-    expect(scenarios.size).toBe(4);
+      Array.from(
+        { length: model.height },
+        (_, y) => model.cells[y * model.width],
+      ),
+      Array.from(
+        { length: model.height },
+        (_, y) => model.cells[y * model.width + model.width - 1],
+      ),
+    ];
+
+    for (const edge of edges) {
+      expect(edge.some((cell) => !cell.water)).toBe(true);
+    }
   });
 
   it("keeps elevation and moisture normalized", () => {
@@ -69,43 +95,6 @@ describe("generateNaturalTerrain", () => {
       expect(cell.moisture).toBeLessThanOrEqual(1);
       expect(cell.water).toBe(cell.biome === "water");
     }
-  });
-
-  it("creates both land and water and makes map borders ocean-heavy", () => {
-    const model = generateNaturalTerrain(128, 128, 20261221);
-    const waterCount = model.cells.filter((cell) => cell.water).length;
-    const waterRatio = waterCount / model.cells.length;
-
-    expect(waterRatio).toBeGreaterThan(0.08);
-    expect(waterRatio).toBeLessThan(0.82);
-
-    let borderWater = 0;
-    let borderCells = 0;
-    let interiorWater = 0;
-    let interiorCells = 0;
-
-    for (let y = 0; y < model.height; y += 1) {
-      for (let x = 0; x < model.width; x += 1) {
-        const isBorder =
-          x === 0 ||
-          y === 0 ||
-          x === model.width - 1 ||
-          y === model.height - 1;
-        const isWater = model.cells[y * model.width + x].water;
-
-        if (isBorder) {
-          borderCells += 1;
-          if (isWater) borderWater += 1;
-        } else {
-          interiorCells += 1;
-          if (isWater) interiorWater += 1;
-        }
-      }
-    }
-
-    expect(borderWater / borderCells).toBeGreaterThan(
-      interiorWater / interiorCells,
-    );
   });
 
   it("rejects invalid dimensions and options", () => {
