@@ -76,7 +76,7 @@ function openGeneratorDialog(
       "",
       "TERRAIN MODEL (128 × 128)",
       `Seed: ${seedInput.value}`,
-      `Geography: ${model.geography}`,
+
       `Water: ${percentage("water")}`,
       `Lowland: ${percentage("lowland")}`,
       `Forest: ${percentage("forest")}`,
