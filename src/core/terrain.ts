@@ -4,13 +4,9 @@ export type Landform = "water" | "ground" | "raised" | "ridge";
 export type SurfaceStyle = "dry" | "lush" | "muddy";
 
 export interface TerrainCell {
-  /** Continuous normalized height used to derive gameplay geometry. */
   elevation: number;
-  /** Cosmetic climate signal. Never determines movement or height. */
   moisture: number;
-  /** Gameplay-relevant landform only. */
   landform: Landform;
-  /** Cosmetic surface variation only. */
   surface: SurfaceStyle;
   water: boolean;
 }
@@ -19,31 +15,22 @@ export interface TerrainModel {
   width: number;
   height: number;
   seed: number;
-  /** Row-major cells: index = y * width + x. */
   cells: TerrainCell[];
 }
 
 export interface TerrainGenerationOptions {
-  seaLevel?: number;
-  edgeFalloff?: number;
+  /** Target share of the map occupied by water. */
+  waterRatio?: number;
+  /** Target share of the map occupied by high ridges/cliffs. */
+  ridgeRatio?: number;
+  /** Target share of the map occupied by raised ground. */
+  raisedRatio?: number;
 }
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function classifyLandform(elevation: number, seaLevel: number): Landform {
-  if (elevation < seaLevel) return "water";
-  if (elevation >= 0.76) return "ridge";
-  if (elevation >= 0.59) return "raised";
-  return "ground";
-}
-
-/**
- * Geometry and surface appearance are deliberately independent.
- * Landform is the only classification used for gameplay and movement.
- * SurfaceStyle is a cosmetic variation among buildable terrain types.
- */
 function classifySurface(moisture: number): SurfaceStyle {
   if (moisture >= 0.68) return "lush";
   if (moisture <= 0.30) return "dry";
@@ -51,8 +38,14 @@ function classifySurface(moisture: number): SurfaceStyle {
 }
 
 /**
- * Creates a continuous terrain field. Broad and regional noise establish
- * landform geometry; moisture only selects cosmetic ground variants.
+ * Creates a dense, land-dominant playable terrain field.
+ *
+ * Geometry is classified by rank rather than fixed noise thresholds. This
+ * keeps the amount of water, raised ground and ridges within predictable
+ * bounds for every seed/map size. Noise determines WHERE those forms occur;
+ * target ratios determine HOW MUCH of each form exists.
+ *
+ * SurfaceStyle is cosmetic only. It never changes landform or elevation.
  */
 export function generateNaturalTerrain(
   width: number,
@@ -70,93 +63,104 @@ export function generateNaturalTerrain(
     throw new RangeError("seed must be a finite number");
   }
 
-  const seaLevel = options.seaLevel ?? 0.30;
-  const edgeFalloff = options.edgeFalloff ?? 0;
-  if (!Number.isFinite(seaLevel) || seaLevel < 0 || seaLevel > 1) {
-    throw new RangeError("seaLevel must be between 0 and 1");
+  const waterRatio = options.waterRatio ?? 0.07;
+  const ridgeRatio = options.ridgeRatio ?? 0.13;
+  const raisedRatio = options.raisedRatio ?? 0.30;
+  for (const [name, ratio] of Object.entries({ waterRatio, ridgeRatio, raisedRatio })) {
+    if (!Number.isFinite(ratio) || ratio < 0 || ratio > 0.8) {
+      throw new RangeError(`${name} must be between 0 and 0.8`);
+    }
   }
-  if (!Number.isFinite(edgeFalloff) || edgeFalloff < 0 || edgeFalloff > 1) {
-    throw new RangeError("edgeFalloff must be between 0 and 1");
+  if (waterRatio + ridgeRatio + raisedRatio >= 0.9) {
+    throw new RangeError("waterRatio + ridgeRatio + raisedRatio must be less than 0.9");
   }
 
   const normalizedSeed = seed >>> 0;
-  const cells: TerrainCell[] = [];
+  const size = width * height;
+  const elevationField = new Array<number>(size);
+  const moistureField = new Array<number>(size);
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const nx = x / Math.max(1, width - 1);
       const ny = y / Math.max(1, height - 1);
 
+      // Strong domain warping breaks up round blobs and makes regions flow
+      // into one another. Three scales provide continents, subregions, detail.
       const warpX =
-        (fractalNoise2D(
-          nx * 1.7 + 11.7,
-          ny * 1.7 - 4.2,
-          normalizedSeed ^ 0x68bc21eb,
-          3,
-          0.55,
-        ) - 0.5) * 0.26;
+        (fractalNoise2D(nx * 2.8 + 13.1, ny * 2.8 - 5.7,
+          normalizedSeed ^ 0x68bc21eb, 3, 0.55) - 0.5) * 0.34;
       const warpY =
-        (fractalNoise2D(
-          nx * 1.7 - 8.3,
-          ny * 1.7 + 6.1,
-          normalizedSeed ^ 0x02e5be93,
-          3,
-          0.55,
-        ) - 0.5) * 0.26;
+        (fractalNoise2D(nx * 2.8 - 9.2, ny * 2.8 + 7.4,
+          normalizedSeed ^ 0x02e5be93, 3, 0.55) - 0.5) * 0.34;
+      const wx = nx + warpX;
+      const wy = ny + warpY;
 
-      const warpedX = nx + warpX;
-      const warpedY = ny + warpY;
-      const broadRelief = fractalNoise2D(
-        warpedX * 2.5,
-        warpedY * 2.5,
-        normalizedSeed,
-        4,
-        0.58,
+      const continental = fractalNoise2D(
+        wx * 3.4 + 2.3, wy * 3.4 - 1.8, normalizedSeed, 4, 0.56,
       );
-      const regionalRelief = fractalNoise2D(
-        warpedX * 5.5 + 19.1,
-        warpedY * 5.5 - 13.7,
-        normalizedSeed ^ 0x9e3779b9,
-        3,
-        0.55,
+      const regional = fractalNoise2D(
+        wx * 7.8 - 17.2, wy * 7.8 + 12.6,
+        normalizedSeed ^ 0x9e3779b9, 3, 0.54,
       );
-      const localRelief = fractalNoise2D(
-        warpedX * 12 - 7.3,
-        warpedY * 12 + 5.9,
-        normalizedSeed ^ 0x85ebca6b,
-        2,
-        0.5,
+      const detail = fractalNoise2D(
+        wx * 16.5 + 4.8, wy * 16.5 - 8.1,
+        normalizedSeed ^ 0x85ebca6b, 2, 0.5,
       );
 
-      let elevation =
-        broadRelief * 0.62 +
-        regionalRelief * 0.27 +
-        localRelief * 0.11;
-
-      if (edgeFalloff > 0) {
-        const edgeDistance = Math.min(nx, ny, 1 - nx, 1 - ny) * 2;
-        const edgeMask = clamp01(edgeDistance / edgeFalloff);
-        elevation -= (1 - edgeMask) * 0.22;
-      }
-      elevation = clamp01(elevation);
-
-      const moisture = fractalNoise2D(
-        warpedX * 4.2 + 3.7,
-        warpedY * 4.2 - 9.4,
-        normalizedSeed ^ 0xc2b2ae35,
-        4,
-        0.52,
+      // Ridged signal adds elongated highland chains rather than isolated
+      // mountain dots. It contributes to the field, not a separate biome.
+      const ridgeNoise = fractalNoise2D(
+        wx * 5.2 + 31.4, wy * 5.2 - 22.7,
+        normalizedSeed ^ 0xc2b2ae35, 3, 0.58,
       );
-      const landform = classifyLandform(elevation, seaLevel);
+      const ridged = 1 - Math.abs(ridgeNoise * 2 - 1);
 
-      cells.push({
-        elevation,
-        moisture,
-        landform,
-        surface: classifySurface(moisture),
-        water: landform === "water",
-      });
+      const index = y * width + x;
+      elevationField[index] =
+        continental * 0.43 +
+        regional * 0.25 +
+        detail * 0.10 +
+        ridged * 0.22;
+      moistureField[index] = fractalNoise2D(
+        wx * 5.1 + 3.7, wy * 5.1 - 9.4,
+        normalizedSeed ^ 0x27d4eb2f, 4, 0.52,
+      );
     }
+  }
+
+  // Rank-based classification guarantees a dense, predictable composition.
+  // Stable index tie-break preserves deterministic results on flat fields.
+  const ranked = elevationField.map((value, index) => ({ value, index }));
+  ranked.sort((a, b) => a.value - b.value || a.index - b.index);
+  const waterEnd = Math.floor(size * waterRatio);
+  const ridgeStart = Math.floor(size * (1 - ridgeRatio));
+  const raisedStart = Math.floor(size * (1 - ridgeRatio - raisedRatio));
+  const rankByIndex = new Int32Array(size);
+  for (let rank = 0; rank < ranked.length; rank += 1) {
+    rankByIndex[ranked[rank].index] = rank;
+  }
+
+  const cells: TerrainCell[] = new Array(size);
+  for (let index = 0; index < size; index += 1) {
+    const rank = rankByIndex[index];
+    const landform: Landform =
+      rank < waterEnd
+        ? "water"
+        : rank >= ridgeStart
+          ? "ridge"
+          : rank >= raisedStart
+            ? "raised"
+            : "ground";
+    const elevation = clamp01(elevationField[index]);
+    const moisture = clamp01(moistureField[index]);
+    cells[index] = {
+      elevation,
+      moisture,
+      landform,
+      surface: classifySurface(moisture),
+      water: landform === "water",
+    };
   }
 
   return { width, height, seed: normalizedSeed, cells };
