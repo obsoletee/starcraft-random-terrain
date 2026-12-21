@@ -67,7 +67,7 @@ function openGeneratorDialog(
       MAP_WIDTH,
       MAP_HEIGHT,
       Number(seedInput.value),
-      { seaLevel: 0.30 },
+      { waterRatio: 0.07, ridgeRatio: 0.13, raisedRatio: 0.30 },
     );
     setModel(model);
     const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
