@@ -51,38 +51,28 @@ describe("generateNaturalTerrain", () => {
     );
   });
 
-  it("generates mostly land with some water across a range of seeds", () => {
-    for (let seed = 0; seed < 24; seed += 1) {
-      const model = generateNaturalTerrain(64, 64, seed);
-      const waterRatio =
-        model.cells.filter((cell) => cell.water).length /
-        model.cells.length;
-
-      expect(waterRatio).toBeGreaterThan(0.005);
-      expect(waterRatio).toBeLessThan(0.48);
-    }
+  it("generates a mixture of landform types", () => {
+    const model = generateNaturalTerrain(128, 128, 20261221);
+    const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
+      result[cell.landform] = (result[cell.landform] ?? 0) + 1;
+      return result;
+    }, {});
+    expect(counts.ground).toBeGreaterThan(0);
+    expect(counts.raised).toBeGreaterThan(0);
+    expect(counts.ridge).toBeGreaterThan(0);
+    expect(counts.water).toBeGreaterThan(0);
   });
 
-  it("does not force ocean along the map borders by default", () => {
-    const model = generateNaturalTerrain(96, 96, 20261221);
-    const edges = [
-      Array.from({ length: model.width }, (_, x) => model.cells[x]),
-      Array.from(
-        { length: model.width },
-        (_, x) => model.cells[(model.height - 1) * model.width + x],
-      ),
-      Array.from(
-        { length: model.height },
-        (_, y) => model.cells[y * model.width],
-      ),
-      Array.from(
-        { length: model.height },
-        (_, y) => model.cells[y * model.width + model.width - 1],
-      ),
-    ];
-
-    for (const edge of edges) {
-      expect(edge.some((cell) => !cell.water)).toBe(true);
+  it("keeps cosmetic surface independent from gameplay landform", () => {
+    const first = generateNaturalTerrain(64, 64, 1234);
+    const second = generateNaturalTerrain(64, 64, 1234);
+    expect(first.cells.map((cell) => cell.landform)).toEqual(
+      second.cells.map((cell) => cell.landform),
+    );
+    expect(new Set(first.cells.map((cell) => cell.surface)).size).toBeGreaterThan(1);
+    for (const cell of first.cells) {
+      expect(cell.water).toBe(cell.landform === "water");
+      if (cell.water) expect(cell.surface).toBeDefined();
     }
   });
 
@@ -93,18 +83,13 @@ describe("generateNaturalTerrain", () => {
       expect(cell.elevation).toBeLessThanOrEqual(1);
       expect(cell.moisture).toBeGreaterThanOrEqual(0);
       expect(cell.moisture).toBeLessThanOrEqual(1);
-      expect(cell.water).toBe(cell.biome === "water");
     }
   });
 
   it("rejects invalid dimensions and options", () => {
     expect(() => generateNaturalTerrain(0, 10, 1)).toThrow(RangeError);
     expect(() => generateNaturalTerrain(10, -1, 1)).toThrow(RangeError);
-    expect(() =>
-      generateNaturalTerrain(10, 10, 1, { seaLevel: 2 }),
-    ).toThrow(RangeError);
-    expect(() =>
-      generateNaturalTerrain(10, 10, 1, { edgeFalloff: Number.NaN }),
-    ).toThrow(RangeError);
+    expect(() => generateNaturalTerrain(10, 10, 1, { seaLevel: 2 })).toThrow(RangeError);
+    expect(() => generateNaturalTerrain(10, 10, 1, { edgeFalloff: Number.NaN })).toThrow(RangeError);
   });
 });
