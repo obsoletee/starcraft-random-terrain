@@ -62,11 +62,54 @@ describe("generateNaturalTerrain", () => {
     }
   });
 
+  it("creates substantial connected-scale land and water regions", () => {
+    const model = generateNaturalTerrain(128, 128, 20261221);
+    const waterCount = model.cells.filter((cell) => cell.water).length;
+    const waterRatio = waterCount / model.cells.length;
+
+    // Avoid degenerate all-land or all-water maps.
+    expect(waterRatio).toBeGreaterThan(0.08);
+    expect(waterRatio).toBeLessThan(0.75);
+
+    // The edge falloff should make the map boundary more ocean-heavy
+    // than its interior, leaving room for coastlines to enter the map.
+    let borderWater = 0;
+    let borderCells = 0;
+    let interiorWater = 0;
+    let interiorCells = 0;
+
+    for (let y = 0; y < model.height; y += 1) {
+      for (let x = 0; x < model.width; x += 1) {
+        const isBorder =
+          x === 0 ||
+          y === 0 ||
+          x === model.width - 1 ||
+          y === model.height - 1;
+        const isWater = model.cells[y * model.width + x].water;
+
+        if (isBorder) {
+          borderCells += 1;
+          if (isWater) borderWater += 1;
+        } else {
+          interiorCells += 1;
+          if (isWater) interiorWater += 1;
+        }
+      }
+    }
+
+    expect(borderWater / borderCells).toBeGreaterThan(
+      interiorWater / interiorCells,
+    );
+  });
+
   it("rejects invalid dimensions and options", () => {
     expect(() => generateNaturalTerrain(0, 10, 1)).toThrow(RangeError);
     expect(() => generateNaturalTerrain(10, -1, 1)).toThrow(RangeError);
     expect(() =>
       generateNaturalTerrain(10, 10, 1, { seaLevel: 2 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      generateNaturalTerrain(10, 10, 1, { edgeFalloff: Number.NaN }),
     ).toThrow(RangeError);
   });
 });
