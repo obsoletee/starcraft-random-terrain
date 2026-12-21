@@ -141,10 +141,32 @@ export function generateNaturalTerrain(
     rankByIndex[ranked[rank].index] = rank;
   }
 
+  // Establish a small number of broad, continuous ground routes before
+  // adding terrain detail. The routes are gently warped, not perfectly straight,
+  // and cross at a central junction so the map has an immediately readable
+  // primary travel network. A route is gameplay geometry, not surface styling.
+  const routeHalfWidth = 0.038;
+  const routeNoise = (x: number, y: number, salt: number): number =>
+    fractalNoise2D(x, y, normalizedSeed ^ salt, 2, 0.58);
+  const routeYAt = (nx: number): number =>
+    0.5 + (routeNoise(nx * 2.1 + 41.3, 3.7, 0x51ed270b) - 0.5) * 0.22;
+  const routeXAt = (ny: number): number =>
+    0.5 + (routeNoise(8.9, ny * 2.0 - 19.1, 0x7f4a7c15) - 0.5) * 0.22;
+
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
+    const x = index % width;
+    const y = Math.floor(index / width);
+    const nx = x / Math.max(1, width - 1);
+    const ny = y / Math.max(1, height - 1);
+    const horizontalDistance = Math.abs(ny - routeYAt(nx));
+    const verticalDistance = Math.abs(nx - routeXAt(ny));
+    const onMainRoute =
+      horizontalDistance <= routeHalfWidth ||
+      verticalDistance <= routeHalfWidth;
+
     const rank = rankByIndex[index];
-    const landform: Landform =
+    const rankedLandform: Landform =
       rank < waterEnd
         ? "water"
         : rank >= ridgeStart
@@ -152,6 +174,7 @@ export function generateNaturalTerrain(
           : rank >= raisedStart
             ? "raised"
             : "ground";
+    const landform: Landform = onMainRoute ? "ground" : rankedLandform;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
