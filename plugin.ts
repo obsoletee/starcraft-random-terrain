@@ -9,6 +9,9 @@ const BIOME_COLOURS: Record<string, string> = {
   mountain: "#d0d0c5",
 };
 
+const MAP_WIDTH = 128;
+const MAP_HEIGHT = 128;
+
 function renderTerrainPreview(
   canvas: HTMLCanvasElement | null,
   model: TerrainModel | null,
@@ -61,7 +64,12 @@ function openGeneratorDialog(
   });
 
   const refreshPreview = (): void => {
-    const model = generateNaturalTerrain(128, 128, Number(seedInput.value));
+    const model = generateNaturalTerrain(
+      MAP_WIDTH,
+      MAP_HEIGHT,
+      Number(seedInput.value),
+      { seaLevel: 0.30 },
+    );
     setModel(model);
     const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
       result[cell.biome] = (result[cell.biome] ?? 0) + 1;
@@ -74,14 +82,13 @@ function openGeneratorDialog(
       "CURRENT DOCUMENT",
       ...currentInfo,
       "",
-      "TERRAIN MODEL (128 × 128)",
+      `TERRAIN MODEL (${MAP_WIDTH} × ${MAP_HEIGHT})`,
       `Seed: ${seedInput.value}`,
-
-      `Water: ${percentage("water")}`,
-      `Lowland: ${percentage("lowland")}`,
-      `Forest: ${percentage("forest")}`,
-      `Highland: ${percentage("highland")}`,
-      `Mountain: ${percentage("mountain")}`,
+      "Water: " + percentage("water"),
+      "Lowland: " + percentage("lowland"),
+      "Forest: " + percentage("forest"),
+      "Highland: " + percentage("highland"),
+      "Mountain: " + percentage("mountain"),
       `Cells: ${model.cells.length}`,
     ].join("\n");
   };
@@ -91,24 +98,23 @@ function openGeneratorDialog(
 
   let closeDialog = (): void => undefined;
   const dialog = api.ui.dialog({
-    title: "Random Terrain Generator — preview",
+    title: "Random Terrain Generator",
     size: "lg",
     mount(body) {
       body.append(
-        w.group("Generator preview", w.form([{ label: "Seed", field: seedInput }]), summary),
+        w.group("Generation", w.form([{ label: "Seed", field: seedInput }]), summary),
         w.hint(
-          "The preview is a separate read-only view. It does not paint or modify the map.",
+          "Real terrain generation always creates a separate new map. The currently open map is never painted.",
         ),
       );
     },
     buttons: [
       { label: "Close" },
       {
-        label: "Show terrain preview",
-        primary: true,
+        label: "Show model preview",
         run: () => {
           if (api.document.id() === null) {
-            void api.ui.alert("Open a map first to show the terrain preview.", {
+            void api.ui.alert("Open a map first to show the model preview.", {
               title: "Terrain preview",
             });
             return false;
@@ -120,12 +126,131 @@ function openGeneratorDialog(
         },
       },
       {
+        label: "Generate real Jungle map",
+        primary: true,
+        run: async () => {
+          try {
+            const model = generateNaturalTerrain(
+              MAP_WIDTH,
+              MAP_HEIGHT,
+              Number(seedInput.value),
+              { seaLevel: 0.30 },
+            );
+
+            // Always create a new document. Never paint the user's active map.
+            const created = await api.document.create({
+              width: MAP_WIDTH,
+              height: MAP_HEIGHT,
+              tileset: "jungle",
+              name: `Random Jungle ${model.seed}`,
+              into: "new",
+            });
+            if (!created) {
+              await api.ui.alert("The editor did not open the new map. Nothing was painted.", {
+                title: "Terrain generation",
+              });
+              return false;
+            }
+
+            const loaded = await api.tileset.load();
+            if (!loaded) {
+              await api.ui.alert(
+                "The new map was created, but Jungle graphics are unavailable. Configure StarCraft game data and try again. No terrain was painted.",
+                { title: "Terrain generation" },
+              );
+              return false;
+            }
+
+            const types = api.terrain.types();
+            const findTerrain = (name: string) =>
+              types.find((terrain) => terrain.name.toLowerCase() === name.toLowerCase());
+
+            // Use named ISOM terrain types from the loaded Jungle tileset.
+            // Never guess MTXM tile numbers: paintIsom asks scmJS to build the
+            // authentic edge, shore and cliff tiles for each terrain transition.
+            const terrainByBiome = {
+              water: findTerrain("Water"),
+              lowland: findTerrain("Dirt"),
+              forest: findTerrain("Jungle"),
+              highland: findTerrain("High Dirt"),
+              mountain: findTerrain("High Raised Jungle") ?? findTerrain("High Jungle"),
+            };
+            const missing = Object.entries(terrainByBiome)
+              .filter(([, terrain]) => !terrain)
+              .map(([biome]) => biome);
+            if (missing.length > 0) {
+              await api.ui.alert(
+                `The Jungle tileset is missing terrain types required for: ${missing.join(", ")}.\n\nAvailable types:\n${types.map((terrain) => `${terrain.name} (id ${terrain.id})`).join("\n")}\n\nNo terrain was painted.`,
+                { title: "Terrain types unavailable" },
+              );
+              return false;
+            }
+
+            const diamonds = api.terrain.diamondsIn({
+              x0: 0,
+              y0: 0,
+              x1: MAP_WIDTH,
+              y1: MAP_HEIGHT,
+            });
+            const counters = { painted: 0, skipped: 0 };
+            const mapInfo = api.document.info();
+            if (!mapInfo || mapInfo.width !== MAP_WIDTH || mapInfo.height !== MAP_HEIGHT || mapInfo.tileset !== "jungle") {
+              throw new Error("The newly created Jungle map is not the active document; painting was stopped.");
+            }
+
+            api.document.edit("Generate natural Jungle terrain", (tx) => {
+              for (const diamond of diamonds) {
+                // An ISOM diamond is centred at pixel (64*x, 32*y), which
+                // corresponds to model tile (2*x, y).
+                const modelX = Math.min(MAP_WIDTH - 1, diamond.x * 2);
+                const modelY = Math.min(MAP_HEIGHT - 1, diamond.y);
+                const cell = model.cells[modelY * MAP_WIDTH + modelX];
+                const terrain = terrainByBiome[cell.biome];
+                if (terrain && tx.paintIsom(diamond, terrain.id)) {
+                  counters.painted += 1;
+                } else {
+                  counters.skipped += 1;
+                }
+              }
+            });
+
+            const report = await api.terrain.checkIsom();
+            const lines = [
+              "REAL JUNGLE TERRAIN GENERATED",
+              `Seed: ${model.seed}`,
+              `ISOM diamonds: ${diamonds.length}`,
+              `Painted: ${counters.painted}`,
+              `Skipped: ${counters.skipped}`,
+              `ISOM mismatches: ${report?.mismatched ?? "not available"}`,
+              `ISOM stale: ${report?.stale ?? "not available"}`,
+              "",
+              "Terrain mapping:",
+              ...Object.entries(terrainByBiome).map(([biome, terrain]) =>
+                `${biome}: ${terrain?.name ?? "missing"} (id ${terrain?.id ?? "—"})`,
+              ),
+              "",
+              "The generated map is a separate document. Use Undo once to revert the terrain stroke.",
+            ];
+            await api.ui.alert(lines.join("\n"), { title: "Terrain generation complete" });
+            closeDialog();
+            return true;
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            await api.ui.alert(
+              `The new map could not be generated safely.\n\n${detail}\n\nYour previously open map was not targeted by this operation.`,
+              { title: "Terrain generation error" },
+            );
+            return false;
+          }
+        },
+      },
+      {
         label: "Create blank Jungle test map",
         run: async () => {
           try {
             const created = await api.document.create({
-              width: 128,
-              height: 128,
+              width: MAP_WIDTH,
+              height: MAP_HEIGHT,
               tileset: "jungle",
               name: "Terrain Generator Test",
               into: "new",
@@ -166,16 +291,14 @@ function openGeneratorDialog(
               !loaded
                 ? "Configure StarCraft game data in Help → Game Data… and retry."
                 : "",
-              "",
-              "No terrain was painted by this plugin.",
             ].filter(Boolean);
 
             await api.ui.alert(lines.join("\n"), {
               title: "Terrain integration test",
             });
+            return true;
           } catch (error) {
-            const detail =
-              error instanceof Error ? error.message : String(error);
+            const detail = error instanceof Error ? error.message : String(error);
             await api.ui.alert(
               `The test map could not be created or inspected.\n\n${detail}`,
               { title: "Terrain integration error" },
