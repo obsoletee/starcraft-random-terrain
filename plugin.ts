@@ -71,7 +71,7 @@ function openGeneratorDialog(
     );
     setModel(model);
     const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
-      result[cell.landform] = (result[cell.biome] ?? 0) + 1;
+      result[cell.landform] = (result[cell.landform] ?? 0) + 1;
       return result;
     }, {});
     const percentage = (biome: string): string =>
