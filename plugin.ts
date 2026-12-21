@@ -1,5 +1,5 @@
-import type { PluginApi, TerrainModel } from "@scm-js/plugin-api";
-import { generateNaturalTerrain } from "./src/core/terrain.js";
+import type { PluginApi } from "@scm-js/plugin-api";
+import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
 
 const BIOME_COLOURS: Record<string, string> = {
   water: "#285f86",
@@ -35,7 +35,6 @@ function renderTerrainPreview(
 function openGeneratorDialog(
   api: PluginApi,
   previewView: ReturnType<PluginApi["ui"]["mapView"]>,
-  getPreviewCanvas: () => HTMLCanvasElement | null,
   setModel: (model: TerrainModel) => void,
 ): void {
   const w = api.ui.widgets;
@@ -233,7 +232,6 @@ export default function activate(api: PluginApi): void {
       openGeneratorDialog(
         api,
         previewView,
-        () => previewCanvas,
         (model) => {
           previewModel = model;
           renderTerrainPreview(previewCanvas, previewModel);
