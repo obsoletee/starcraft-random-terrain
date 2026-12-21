@@ -1,0 +1,19 @@
+{
+  "name": "starcraft-random-terrain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Procedural natural-terrain generator for StarCraft: Brood War.",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild plugin.ts --bundle --format=esm --target=es2022 --platform=browser --outfile=dist/plugin.js",
+    "dev": "npm run build -- --watch",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@scm-js/plugin-api": "^1.39.0",
+    "esbuild": "^0.28.2",
+    "typescript": "~5.9.2",
+    "vitest": "^3.2.7"
+  }
+}

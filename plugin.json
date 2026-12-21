@@ -1,0 +1,11 @@
+{
+  "name": "Random Terrain Generator",
+  "id": "random-terrain-generator",
+  "version": "0.1.0",
+  "description": "Procedural natural terrain generator for StarCraft: Brood War.",
+  "author": "obsoletee",
+  "homepage": "https://github.com/obsoletee/starcraft-random-terrain",
+  "entry": "plugin.ts",
+  "icon": "🗺️",
+  "api": 1
+}
