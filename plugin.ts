@@ -1,12 +1,11 @@
 import type { PluginApi } from "@scm-js/plugin-api";
 import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
 
-const BIOME_COLOURS: Record<string, string> = {
+const LANDFORM_COLOURS: Record<string, string> = {
   water: "#285f86",
-  lowland: "#b7a36d",
-  forest: "#477443",
-  highland: "#92976b",
-  mountain: "#d0d0c5",
+  ground: "#b7a36d",
+  raised: "#92976b",
+  ridge: "#d0d0c5",
 };
 
 const MAP_WIDTH = 128;
@@ -29,7 +28,7 @@ function renderTerrainPreview(
   for (let y = 0; y < model.height; y += 1) {
     for (let x = 0; x < model.width; x += 1) {
       const cell = model.cells[y * model.width + x];
-      context.fillStyle = BIOME_COLOURS[cell.biome] ?? "#ff00ff";
+      context.fillStyle = LANDFORM_COLOURS[cell.landform] ?? "#ff00ff";
       context.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
     }
   }
@@ -72,7 +71,7 @@ function openGeneratorDialog(
     );
     setModel(model);
     const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
-      result[cell.biome] = (result[cell.biome] ?? 0) + 1;
+      result[cell.landform] = (result[cell.biome] ?? 0) + 1;
       return result;
     }, {});
     const percentage = (biome: string): string =>
@@ -85,10 +84,9 @@ function openGeneratorDialog(
       `TERRAIN MODEL (${MAP_WIDTH} × ${MAP_HEIGHT})`,
       `Seed: ${seedInput.value}`,
       "Water: " + percentage("water"),
-      "Lowland: " + percentage("lowland"),
-      "Forest: " + percentage("forest"),
-      "Highland: " + percentage("highland"),
-      "Mountain: " + percentage("mountain"),
+      "Ground: " + percentage("ground"),
+      "Raised: " + percentage("raised"),
+      "Ridges: " + percentage("ridge"),
       `Cells: ${model.cells.length}`,
     ].join("\n");
   };
@@ -162,25 +160,44 @@ function openGeneratorDialog(
             }
 
             const types = api.terrain.types();
-            const findTerrain = (name: string) =>
-              types.find((terrain) => terrain.name.toLowerCase() === name.toLowerCase());
-
-            // Use named ISOM terrain types from the loaded Jungle tileset.
-            // Never guess MTXM tile numbers: paintIsom asks scmJS to build the
-            // authentic edge, shore and cliff tiles for each terrain transition.
-            const terrainByBiome = {
-              water: findTerrain("Water"),
-              lowland: findTerrain("Dirt"),
-              forest: findTerrain("Jungle"),
-              highland: findTerrain("High Dirt"),
-              mountain: findTerrain("High Raised Jungle") ?? findTerrain("High Jungle"),
+            const waterTerrain = types.find(
+              (terrain) => terrain.name.toLowerCase() === "water",
+            );
+            // Only buildable terrain types may be used for surface decoration.
+            // Gameplay geometry is determined by terrain height, not colour/name.
+            const buildableByHeight = new Map<number, typeof types>();
+            for (const terrain of types) {
+              if (!terrain.buildable) continue;
+              const group = buildableByHeight.get(terrain.height) ?? [];
+              group.push(terrain);
+              buildableByHeight.set(terrain.height, group);
+            }
+            const availableHeights = [...buildableByHeight.keys()].sort((a, b) => a - b);
+            const heightForLandform = {
+              ground: 0,
+              raised: 1,
+              ridge: 2,
+            } as const;
+            const styleKeywords = {
+              dry: ["dirt", "rock"],
+              lush: ["jungle", "grass"],
+              muddy: ["mud", "dirt"],
+            } as const;
+            const chooseGroundTerrain = (height: number, style: string) => {
+              const candidates = buildableByHeight.get(height);
+              if (!candidates?.length) return undefined;
+              const keywords = styleKeywords[style as keyof typeof styleKeywords] ?? [];
+              return candidates.find((terrain) =>
+                keywords.some((keyword) => terrain.name.toLowerCase().includes(keyword)),
+              ) ?? candidates[0];
             };
-            const missing = Object.entries(terrainByBiome)
-              .filter(([, terrain]) => !terrain)
-              .map(([biome]) => biome);
+            const missing = [
+              ...(!waterTerrain ? ["water"] : []),
+              ...(availableHeights.length === 0 ? ["buildable ground"] : []),
+            ];
             if (missing.length > 0) {
               await api.ui.alert(
-                `The Jungle tileset is missing terrain types required for: ${missing.join(", ")}.\n\nAvailable types:\n${types.map((terrain) => `${terrain.name} (id ${terrain.id})`).join("\n")}\n\nNo terrain was painted.`,
+                `The Jungle tileset is missing terrain types required for: ${missing.join(", ")}.\n\nAvailable types:\n${types.map((terrain) => `${terrain.name} (id ${terrain.id}, height ${terrain.height}, buildable ${terrain.buildable})`).join("\n")}\n\nNo terrain was painted.`,
                 { title: "Terrain types unavailable" },
               );
               return false;
@@ -205,7 +222,23 @@ function openGeneratorDialog(
                 const modelX = Math.min(MAP_WIDTH - 1, diamond.x * 2);
                 const modelY = Math.min(MAP_HEIGHT - 1, diamond.y);
                 const cell = model.cells[modelY * MAP_WIDTH + modelX];
-                const terrain = terrainByBiome[cell.biome];
+                if (cell.landform === "water") {
+                  if (waterTerrain && tx.paintIsom(diamond, waterTerrain.id)) {
+                    counters.painted += 1;
+                  } else {
+                    counters.skipped += 1;
+                  }
+                  continue;
+                }
+                const requestedHeight = heightForLandform[cell.landform];
+                const actualHeight = availableHeights.includes(requestedHeight)
+                  ? requestedHeight
+                  : availableHeights.reduce((best, candidate) =>
+                      Math.abs(candidate - requestedHeight) < Math.abs(best - requestedHeight)
+                        ? candidate
+                        : best,
+                    availableHeights[0]);
+                const terrain = chooseGroundTerrain(actualHeight, cell.surface);
                 if (terrain && tx.paintIsom(diamond, terrain.id)) {
                   counters.painted += 1;
                 } else {
@@ -225,8 +258,10 @@ function openGeneratorDialog(
               `ISOM stale: ${report?.stale ?? "not available"}`,
               "",
               "Terrain mapping:",
-              ...Object.entries(terrainByBiome).map(([biome, terrain]) =>
-                `${biome}: ${terrain?.name ?? "missing"} (id ${terrain?.id ?? "—"})`,
+              "Gameplay geometry: water / ground / raised / ridge",
+              "Cosmetic styles: dry / lush / muddy (buildable terrain variants only)",
+              ...availableHeights.map((height) =>
+                `Height ${height}: ${(buildableByHeight.get(height) ?? []).map((terrain) => terrain.name).join(", ")}`,
               ),
               "",
               "The generated map is a separate document. Use Undo once to revert the terrain stroke.",
@@ -335,7 +370,7 @@ export default function activate(api: PluginApi): void {
 
       const legend = document.createElement("div");
       legend.textContent =
-        "Water  •  Lowland  •  Forest  •  Highland  •  Mountain";
+        "Water  •  Ground  •  Raised  •  Ridge";
       legend.style.position = "absolute";
       legend.style.left = "12px";
       legend.style.bottom = "12px";
