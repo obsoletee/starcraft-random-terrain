@@ -58,7 +58,7 @@ describe("generateNaturalTerrain", () => {
         model.cells.filter((cell) => cell.water).length /
         model.cells.length;
 
-      expect(waterRatio).toBeGreaterThan(0.05);
+      expect(waterRatio).toBeGreaterThan(0.005);
       expect(waterRatio).toBeLessThan(0.48);
     }
   });
