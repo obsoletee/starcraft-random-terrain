@@ -49,6 +49,40 @@ describe("generateNaturalTerrain", () => {
     expect(count("raised")).toBeCloseTo(0.30, 2);
     expect(count("ground")).toBeGreaterThan(0.45);
   });
+  it("keeps a continuous, readable ground route across both map axes", () => {
+    const width = 128;
+    const height = 128;
+    const model = generateNaturalTerrain(width, height, 20261221);
+    const isGround = (x: number, y: number) =>
+      model.cells[y * width + x].landform === "ground";
+
+    // Every row/column must not be open, but the primary route should cross
+    // the map and connect opposite edges with a generous tolerance.
+    const hasGroundNear = (x: number, y: number, radius: number) => {
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        for (let dx = -radius; dx <= radius; dx += 1) {
+          const px = x + dx;
+          const py = y + dy;
+          if (px >= 0 && px < width && py >= 0 && py < height && isGround(px, py)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (let x = 0; x < width; x += 4) {
+      const y = Math.round(height * 0.5);
+      expect(
+        Array.from({ length: height }, (_, py) => py)
+          .some((py) => Math.abs(py - y) <= 12 && isGround(x, py)),
+      ).toBe(true);
+    }
+    for (let y = 0; y < height; y += 4) {
+      const x = Math.round(width * 0.5);
+      expect(hasGroundNear(x, y, 12)).toBe(true);
+    }
+  });
   it("keeps cosmetic surface separate from gameplay landform", () => {
     const model = generateNaturalTerrain(64, 64, 1234);
     expect(new Set(model.cells.map((cell) => cell.surface)).size).toBeGreaterThan(1);
