@@ -50,7 +50,8 @@ describe("generateNaturalTerrain", () => {
     expect(count("water")).toBeLessThanOrEqual(0.07);
     expect(count("ridge")).toBeGreaterThan(0.08);
     expect(count("ridge")).toBeLessThanOrEqual(0.13);
-    expect(count("raised")).toBeGreaterThan(0.20);
+    // Primary and secondary travel corridors are carved from ranked terrain.
+    expect(count("raised")).toBeGreaterThan(0.18);
     expect(count("raised")).toBeLessThanOrEqual(0.30);
     expect(count("ground")).toBeGreaterThan(0.45);
   });
