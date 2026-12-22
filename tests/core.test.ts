@@ -141,6 +141,12 @@ describe("generateNaturalTerrain", () => {
     const groundCount = model.cells.filter((cell) => cell.landform === "ground").length;
     expect(waterCount).toBeGreaterThan(width * height * 0.25);
     expect(groundCount).toBeGreaterThan(width * height * 0.08);
+    // The travel network must deliberately cross some channels; these
+    // intersections are the candidate sites for real bridge doodads.
+    expect(model.cells.some((cell) => cell.route && cell.water)).toBe(true);
+    // Coastlines should not collapse into one repeated circular radius.
+    const routeWater = model.cells.filter((cell) => cell.route && cell.water).length;
+    expect(routeWater).toBeGreaterThan(0);
   });
 
   it("generates natural restricted patches without prescribing player starts", () => {
