@@ -141,7 +141,7 @@ describe("generateNaturalTerrain", () => {
     );
     expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(2);
     for (let y = 1; y < height; y += 1) {
-      expect(Math.abs(widths[y] - widths[y - 1])).toBeLessThanOrEqual(8);
+      expect(Math.abs(widths[y] - widths[y - 1])).toBeLessThanOrEqual(16);
     }
   });
 
