@@ -9,9 +9,6 @@ const LANDFORM_COLOURS: Record<string, string> = {
   ridge: "#d0d0c5",
 };
 
-const MAP_WIDTH = 128;
-const MAP_HEIGHT = 128;
-
 function waterLayoutForSeed(seed: number): "scattered" | "river" | "islands" {
   return (["scattered", "river", "islands"] as const)[(seed >>> 0) % 3];
 }
@@ -46,6 +43,10 @@ function openGeneratorDialog(
 ): void {
   const w = api.ui.widgets;
   const seedInput = w.number({ value: 20261221, min: 0, max: 4294967295 });
+  const widthInput = w.number({ value: 128, min: 32, max: 256 });
+  const heightInput = w.number({ value: 128, min: 32, max: 256 });
+  let mapWidth = 128;
+  let mapHeight = 128;
   const current = api.document.info();
   const currentInfo = current
     ? [
@@ -68,9 +69,11 @@ function openGeneratorDialog(
   });
 
   const refreshPreview = (): void => {
+    mapWidth = Math.max(32, Math.min(256, Math.round(Number(widthInput.value))));
+    mapHeight = Math.max(32, Math.min(256, Math.round(Number(heightInput.value))));
     const model = generateNaturalTerrain(
-      MAP_WIDTH,
-      MAP_HEIGHT,
+      mapWidth,
+      mapHeight,
       Number(seedInput.value),
       {
         waterRatio: 0.07,
@@ -91,7 +94,7 @@ function openGeneratorDialog(
       "CURRENT DOCUMENT",
       ...currentInfo,
       "",
-      `TERRAIN MODEL (${MAP_WIDTH} × ${MAP_HEIGHT})`,
+      `TERRAIN MODEL (${mapWidth} × ${mapHeight})`,
       `Seed: ${seedInput.value}`,
       `Water layout: ${waterLayoutForSeed(Number(seedInput.value))}`,
       "Water: " + percentage("water"),
@@ -104,6 +107,8 @@ function openGeneratorDialog(
 
   refreshPreview();
   seedInput.addEventListener("change", refreshPreview);
+  widthInput.addEventListener("change", refreshPreview);
+  heightInput.addEventListener("change", refreshPreview);
 
   let closeDialog = (): void => undefined;
   const dialog = api.ui.dialog({
@@ -111,7 +116,15 @@ function openGeneratorDialog(
     size: "lg",
     mount(body) {
       body.append(
-        w.group("Generation", w.form([{ label: "Seed", field: seedInput }]), summary),
+        w.group(
+          "Generation",
+          w.form([
+            { label: "Seed", field: seedInput },
+            { label: "Width (32–256)", field: widthInput },
+            { label: "Height (32–256)", field: heightInput },
+          ]),
+          summary,
+        ),
         w.hint(
           "Real terrain generation always creates a separate new map. The currently open map is never painted.",
         ),
@@ -140,8 +153,8 @@ function openGeneratorDialog(
         run: async () => {
           try {
             const model = generateNaturalTerrain(
-              MAP_WIDTH,
-              MAP_HEIGHT,
+              mapWidth,
+              mapHeight,
               Number(seedInput.value),
               {
                 waterRatio: 0.07,
@@ -153,8 +166,8 @@ function openGeneratorDialog(
 
             // Always create a new document. Never paint the user's active map.
             const created = await api.document.create({
-              width: MAP_WIDTH,
-              height: MAP_HEIGHT,
+              width: mapWidth,
+              height: mapHeight,
               tileset: "jungle",
               name: `Random Jungle ${model.seed}`,
               into: "new",
@@ -241,12 +254,12 @@ function openGeneratorDialog(
             const diamonds = api.terrain.diamondsIn({
               x0: 0,
               y0: 0,
-              x1: MAP_WIDTH,
-              y1: MAP_HEIGHT,
+              x1: mapWidth,
+              y1: mapHeight,
             });
             const counters = { painted: 0, skipped: 0 };
             const mapInfo = api.document.info();
-            if (!mapInfo || mapInfo.width !== MAP_WIDTH || mapInfo.height !== MAP_HEIGHT || mapInfo.tileset !== "jungle") {
+            if (!mapInfo || mapInfo.width !== mapWidth || mapInfo.height !== mapHeight || mapInfo.tileset !== "jungle") {
               throw new Error("The newly created Jungle map is not the active document; painting was stopped.");
             }
 
@@ -254,9 +267,9 @@ function openGeneratorDialog(
               for (const diamond of diamonds) {
                 // An ISOM diamond is centred at pixel (64*x, 32*y), which
                 // corresponds to model tile (2*x, y).
-                const modelX = Math.min(MAP_WIDTH - 1, diamond.x * 2);
-                const modelY = Math.min(MAP_HEIGHT - 1, diamond.y);
-                const cell = model.cells[modelY * MAP_WIDTH + modelX];
+                const modelX = Math.min(mapWidth - 1, diamond.x * 2);
+                const modelY = Math.min(mapHeight - 1, diamond.y);
+                const cell = model.cells[modelY * mapWidth + modelX];
                 if (cell.landform === "water") {
                   if (waterTerrain && tx.paintIsom(diamond, waterTerrain.id)) {
                     counters.painted += 1;
@@ -377,12 +390,12 @@ function openGeneratorDialog(
               api.document.edit("Place ramps at base plateaus", (tx) => {
                 for (let base = 0; base < baseCenters.length; base += 1) {
                   const [cx, cy] = baseCenters[base];
-                  const centerX = Math.round(cx * (MAP_WIDTH - 1));
-                  const centerY = Math.round(cy * (MAP_HEIGHT - 1));
+                  const centerX = Math.round(cx * (mapWidth - 1));
+                  const centerY = Math.round(cy * (mapHeight - 1));
                   let placed = false;
                   for (const ramp of rampCandidates) {
-                    for (let y = Math.max(0, centerY - 12); y <= Math.min(MAP_HEIGHT - ramp.height, centerY + 8) && !placed; y += 2) {
-                      for (let x = Math.max(0, centerX - 12); x <= Math.min(MAP_WIDTH - ramp.width, centerX + 8); x += 2) {
+                    for (let y = Math.max(0, centerY - 12); y <= Math.min(mapHeight - ramp.height, centerY + 8) && !placed; y += 2) {
+                      for (let x = Math.max(0, centerX - 12); x <= Math.min(mapWidth - ramp.width, centerX + 8); x += 2) {
                         const verdict = api.query.doodadPlacement(ramp.id, x, y);
                         if (!verdict?.ok) continue;
                         const index = tx.placeDoodad(ramp.id, x, y);
@@ -410,13 +423,13 @@ function openGeneratorDialog(
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= 3) break;
                   const step = 2;
-                  for (let y = 0; y <= MAP_HEIGHT - bridge.height && bridgePlacements.length < 3; y += step) {
-                    for (let x = 0; x <= MAP_WIDTH - bridge.width && bridgePlacements.length < 3; x += step) {
+                  for (let y = 0; y <= mapHeight - bridge.height && bridgePlacements.length < 3; y += step) {
+                    for (let x = 0; x <= mapWidth - bridge.width && bridgePlacements.length < 3; x += step) {
                       let waterCells = 0;
                       let routeWater = false;
                       for (let oy = 0; oy < bridge.height; oy += 1) {
                         for (let ox = 0; ox < bridge.width; ox += 1) {
-                          const cell = model.cells[(y + oy) * MAP_WIDTH + (x + ox)];
+                          const cell = model.cells[(y + oy) * mapWidth + (x + ox)];
                           if (cell.water) waterCells += 1;
                           if (cell.water && cell.route) routeWater = true;
                         }
@@ -425,10 +438,10 @@ function openGeneratorDialog(
                       if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
                       const horizontal = bridge.width >= bridge.height;
                       const crossesBanks = horizontal
-                        ? model.cells[(y + Math.floor(bridge.height / 2)) * MAP_WIDTH + x]?.water === false &&
-                          model.cells[(y + Math.floor(bridge.height / 2)) * MAP_WIDTH + x + bridge.width - 1]?.water === false
-                        : model.cells[y * MAP_WIDTH + x + Math.floor(bridge.width / 2)]?.water === false &&
-                          model.cells[(y + bridge.height - 1) * MAP_WIDTH + x + Math.floor(bridge.width / 2)]?.water === false;
+                        ? model.cells[(y + Math.floor(bridge.height / 2)) * mapWidth + x]?.water === false &&
+                          model.cells[(y + Math.floor(bridge.height / 2)) * mapWidth + x + bridge.width - 1]?.water === false
+                        : model.cells[y * mapWidth + x + Math.floor(bridge.width / 2)]?.water === false &&
+                          model.cells[(y + bridge.height - 1) * mapWidth + x + Math.floor(bridge.width / 2)]?.water === false;
                       if (!crossesBanks) continue;
                       const verdict = api.query.doodadPlacement(bridge.id, x, y);
                       if (!verdict?.ok) continue;
@@ -534,8 +547,8 @@ function openGeneratorDialog(
         run: async () => {
           try {
             const created = await api.document.create({
-              width: MAP_WIDTH,
-              height: MAP_HEIGHT,
+              width: mapWidth,
+              height: mapHeight,
               tileset: "jungle",
               name: "Terrain Generator Test",
               into: "new",
