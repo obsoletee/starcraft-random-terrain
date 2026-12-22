@@ -45,7 +45,8 @@ export interface WalkabilityMap {
 
 function resolveMegatile(tileset: WalkabilityTileset, tileId: number): number {
   // Classic MTXM reserves bit 15 for creep; the group occupies the next 11 bits.
-  const groupIndex = (tileId >>> 4) & 0x07ff;
+  const groupMask = tileset.groups.length > 0x800 ? 0x0fff : 0x07ff;
+  const groupIndex = (tileId >>> 4) & groupMask;
   const group = tileset.groups[groupIndex];
   if (!group) return -1;
 
@@ -90,19 +91,14 @@ export function buildWalkabilityMap(
           const ref = tileset.megatileRefs[megatile * 16 + slot];
           if (typeof ref !== "number") continue;
 
-          const flipped = (ref & 1) !== 0;
-          const minitileIndex = ref >>> 1;
+          // The low VX4 bit mirrors the minitile's pixels, not its position.
+          // VF4 walkability belongs to this megatile slot, so no grid flip is applied.
           const flags = tileset.megatileFlags[megatile * 16 + slot];
-          const walkable = typeof flags === "number" &&
-            (flags & MINITILE_WALKABLE_FLAG) !== 0;
-          if (!walkable) continue;
+          if (typeof flags !== "number" || (flags & MINITILE_WALKABLE_FLAG) === 0) continue;
 
-          // VX4 flip mirrors the minitile bitmap and its VF4 slot horizontally.
-          const outputX = tileX * 4 + (flipped ? 3 - miniX : miniX);
+          const outputX = tileX * 4 + miniX;
           const outputY = tileY * 4 + miniY;
-          const outputAt = outputY * minitileWidth + outputX;
-          // The index is checked to catch malformed refs without trusting file data.
-          if (minitileIndex >= 0) cells[outputAt] = 1;
+          cells[outputY * minitileWidth + outputX] = 1;
         }
       }
     }
