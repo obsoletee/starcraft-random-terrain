@@ -134,7 +134,10 @@ describe("buildWalkabilityMap", () => {
     megatileFlags.fill(1);
     for (const slot of blockedSlots) megatileFlags[slot] = 0;
     return {
-      groups: [{ megatiles: new Uint16Array(16) }],
+      groups: [
+        { megatiles: new Uint16Array(16) },
+        { megatiles: new Uint16Array(16) },
+      ],
       megatileCount: 1,
       // Set the VX4 flip bit on every reference; walkability still belongs
       // to the VF4 slot and must not move to a neighbouring grid position.
