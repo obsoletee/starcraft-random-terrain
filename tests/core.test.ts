@@ -102,6 +102,37 @@ describe("generateNaturalTerrain", () => {
     ).filter((x) => x >= 0);
     expect(horizontalSpan.length).toBeGreaterThanOrEqual(10);
   });
+  it("creates a continuous meandering river that crosses the map", () => {
+    const width = 128;
+    const height = 128;
+    const model = generateNaturalTerrain(width, height, 73421, { waterLayout: "river" });
+    const water = (x: number, y: number) =>
+      x >= 0 && x < width && y >= 0 && y < height &&
+      model.cells[y * width + x].landform === "water";
+    // Every row must intersect the main river, and neighbouring rows must
+    // have water cells close enough to form a continuous channel.
+    const riverX: number[] = [];
+    for (let y = 0; y < height; y += 1) {
+      const xs = Array.from({ length: width }, (_, x) => x).filter((x) => water(x, y));
+      expect(xs.length).toBeGreaterThan(0);
+      riverX.push(xs.reduce((best, x) => Math.abs(x - (riverX[y - 1] ?? x)) <
+        Math.abs(best - (riverX[y - 1] ?? x)) ? x : best, xs[0]));
+    }
+    for (let y = 1; y < height; y += 1) {
+      expect(Math.abs(riverX[y] - riverX[y - 1])).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it("creates broad island land masses separated by water", () => {
+    const width = 128;
+    const height = 128;
+    const model = generateNaturalTerrain(width, height, 91237, { waterLayout: "islands" });
+    const waterCount = model.cells.filter((cell) => cell.landform === "water").length;
+    const groundCount = model.cells.filter((cell) => cell.landform === "ground").length;
+    expect(waterCount).toBeGreaterThan(width * height * 0.25);
+    expect(groundCount).toBeGreaterThan(width * height * 0.08);
+  });
+
   it("keeps cosmetic surface separate from gameplay landform", () => {
     const model = generateNaturalTerrain(64, 64, 1234);
     expect(new Set(model.cells.map((cell) => cell.surface)).size).toBeGreaterThan(1);
