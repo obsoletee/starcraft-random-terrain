@@ -8,6 +8,8 @@ export interface TerrainCell {
   moisture: number;
   landform: Landform;
   surface: SurfaceStyle;
+  /** True for intentionally carved travel corridors, including the main road. */
+  route: boolean;
   water: boolean;
 }
 
@@ -268,6 +270,7 @@ export function generateNaturalTerrain(
       moisture,
       landform,
       surface: classifySurface(moisture),
+      route: onMainRoute || centralHub || onSecondaryRoute,
       water: landform === "water",
     };
   }
