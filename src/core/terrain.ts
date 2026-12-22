@@ -380,10 +380,9 @@ export function generateNaturalTerrain(
           : rank >= raisedStart
             ? "raised"
             : "ground";
-    // Large-scale water layouts are explicit geographic structures.
-    // River banks meander across the map; island mode creates several broad
-    // land masses separated by navigable channels. Unlike decorative puddles,
-    // these masks intentionally intersect the travel network.
+    // Large-scale water layouts are explicit geographic structures. In the
+    // scattered layout, natural water pockets are also allowed to interrupt
+    // route corridors: these become genuine crossing opportunities for bridges.
     let structuredWater = false;
     if (waterLayout === "river") {
       // The main channel follows a slowly wandering valley. Several smooth
@@ -448,13 +447,13 @@ export function generateNaturalTerrain(
     }
     // No player starts or base locations are prescribed. Terrain regions are
     // formed entirely from geography; raised areas remain naturally distributed.
-    // Explicit water layouts own their water mask. Do not leak unrelated
-    // low-ranked noise pockets into rivers/island channels: those stray
-    // pockets create false banks and fragment otherwise continuous channels.
+    // Explicit river/island layouts own their water mask. Scattered water
+    // remains independent of routes, so a route can genuinely meet a stream
+    // instead of flattening every potential crossing into ordinary ground.
     const hasExplicitWaterLayout = waterLayout === "river" || waterLayout === "islands";
     const landform: Landform = hasExplicitWaterLayout
       ? structuredWater ? "water" : onMainRoute ? "ground" : rankedLandform === "water" ? "ground" : rankedLandform
-      : structuredWater
+      : structuredWater || rankedLandform === "water"
         ? "water"
         : onMainRoute
           ? "ground"
