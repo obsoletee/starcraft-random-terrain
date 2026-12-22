@@ -205,8 +205,6 @@ function openGeneratorDialog(
             const restrictedByHeight = new Map<number, typeof types[number]>();
             for (const terrain of types) {
               if (terrain.buildable) continue;
-              const group = nonBuildableByHeight.get(terrain.height);
-              if (!group) nonBuildableByHeight.set(terrain.height, terrain);
               if (!restrictedByHeight.has(terrain.height)) {
                 restrictedByHeight.set(terrain.height, terrain);
               }
@@ -456,9 +454,8 @@ function openGeneratorDialog(
               `Seed: ${model.seed}`,
               `Water layout: ${waterLayoutForSeed(model.seed)}`,
               `Restricted natural patches: ${model.cells.filter((cell) => cell.restricted).length}`,
-              `Non-buildable terrain heights available: ${restrictedByHeight.size}`,
+              `Restricted terrain types available: ${restrictedByHeight.size}`,
               `Terrain regions: no player starts or base count prescribed`,
-              `Non-buildable terrain heights available: ${nonBuildableByHeight.size}`,
               `Ramp doodads placed at natural elevation transitions: ${rampPlacements.length}`,
               ...rampPlacements.map((placement) =>
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
