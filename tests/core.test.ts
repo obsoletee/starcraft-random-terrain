@@ -54,39 +54,53 @@ describe("generateNaturalTerrain", () => {
     expect(count("raised")).toBeLessThanOrEqual(0.30);
     expect(count("ground")).toBeGreaterThan(0.45);
   });
-  it("keeps a continuous, readable ground route across both map axes", () => {
+  it("keeps the primary ground network connected from the centre to all four map edges", () => {
     const width = 128;
     const height = 128;
     const model = generateNaturalTerrain(width, height, 20261221);
     const isGround = (x: number, y: number) =>
+      x >= 0 && x < width && y >= 0 && y < height &&
       model.cells[y * width + x].landform === "ground";
 
-    // Every row/column must not be open, but the primary route should cross
-    // the map and connect opposite edges with a generous tolerance.
-    const hasGroundNear = (x: number, y: number, radius: number) => {
-      for (let dy = -radius; dy <= radius; dy += 1) {
-        for (let dx = -radius; dx <= radius; dx += 1) {
-          const px = x + dx;
-          const py = y + dy;
-          if (px >= 0 && px < width && py >= 0 && py < height && isGround(px, py)) {
-            return true;
-          }
-        }
-      }
-      return false;
-    };
+    // Flood-fill the actual four-neighbour tile grid. This catches routes that
+    // look close in a preview but are separated by diagonal-only contact.
+    const start = Math.floor(height / 2) * width + Math.floor(width / 2);
+    expect(isGround(width >> 1, height >> 1)).toBe(true);
+    const visited = new Uint8Array(width * height);
+    const queue = new Int32Array(width * height);
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    visited[start] = 1;
 
-    for (let x = 0; x < width; x += 4) {
-      const y = Math.round(height * 0.5);
-      expect(
-        Array.from({ length: height }, (_, py) => py)
-          .some((py) => Math.abs(py - y) <= 18 && isGround(x, py)),
-      ).toBe(true);
+    while (head < tail) {
+      const at = queue[head++];
+      const x = at % width;
+      const y = Math.floor(at / width);
+      for (const next of [at - 1, at + 1, at - width, at + width]) {
+        if (next < 0 || next >= width * height || visited[next]) continue;
+        const nx = next % width;
+        const ny = Math.floor(next / width);
+        if (Math.abs(nx - x) + Math.abs(ny - y) !== 1 || !isGround(nx, ny)) continue;
+        visited[next] = 1;
+        queue[tail++] = next;
+      }
     }
-    for (let y = 0; y < height; y += 4) {
-      const x = Math.round(width * 0.5);
-      expect(hasGroundNear(x, y, 12)).toBe(true);
-    }
+
+    const reaches = (predicate: (x: number, y: number) => boolean) =>
+      Array.from({ length: tail }, (_, i) => queue[i]).some((at) =>
+        predicate(at % width, Math.floor(at / width)),
+      );
+    expect(reaches((x) => x === 0)).toBe(true);
+    expect(reaches((x) => x === width - 1)).toBe(true);
+    expect(reaches((_x, y) => y === 0)).toBe(true);
+    expect(reaches((_x, y) => y === height - 1)).toBe(true);
+
+    // A gameplay corridor must have room, not merely a one-tile thread.
+    const horizontalSpan = Array.from({ length: width }, (_, x) =>
+      isGround(x, height >> 1) ? x : -1,
+    ).filter((x) => x >= 0);
+    expect(horizontalSpan.length).toBeGreaterThanOrEqual(10);
   });
   it("keeps cosmetic surface separate from gameplay landform", () => {
     const model = generateNaturalTerrain(64, 64, 1234);
