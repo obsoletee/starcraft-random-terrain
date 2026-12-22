@@ -362,6 +362,42 @@ function openGeneratorDialog(
                 category.includes("cliff");
             });
 
+            // Ramps are only attempted around planned base plateaus. Their
+            // exact CV5 ground requirements are checked by scmJS after terrain
+            // painting; no ramp is forced onto an incompatible cliff shape.
+            const rampCandidates = strategicDoodads
+              .filter((doodad) => doodad.ramp)
+              .sort((a, b) => a.width * a.height - b.width * b.height);
+            const rampPlacements: Array<{ base: number; doodad: number; x: number; y: number }> = [];
+            const baseCenters = [
+              [0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78],
+            ] as const;
+            if (rampCandidates.length > 0) {
+              api.document.edit("Place ramps at base plateaus", (tx) => {
+                for (let base = 0; base < baseCenters.length; base += 1) {
+                  const [cx, cy] = baseCenters[base];
+                  const centerX = Math.round(cx * (MAP_WIDTH - 1));
+                  const centerY = Math.round(cy * (MAP_HEIGHT - 1));
+                  let placed = false;
+                  for (const ramp of rampCandidates) {
+                    for (let y = Math.max(0, centerY - 12); y <= Math.min(MAP_HEIGHT - ramp.height, centerY + 8) && !placed; y += 2) {
+                      for (let x = Math.max(0, centerX - 12); x <= Math.min(MAP_WIDTH - ramp.width, centerX + 8); x += 2) {
+                        const verdict = api.query.doodadPlacement(ramp.id, x, y);
+                        if (!verdict?.ok) continue;
+                        const index = tx.placeDoodad(ramp.id, x, y);
+                        if (index >= 0) {
+                          rampPlacements.push({ base: base + 1, doodad: ramp.id, x, y });
+                          placed = true;
+                          break;
+                        }
+                      }
+                    }
+                    if (placed) break;
+                  }
+                }
+              });
+            }
+
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
@@ -370,6 +406,10 @@ function openGeneratorDialog(
               `Temple / non-buildable edging cells: ${model.cells.filter((cell) => cell.temple).length}`,
               `Temple terrain types available: ${templeByHeight.size}`,
               `Non-buildable terrain heights available: ${nonBuildableByHeight.size}`,
+              `Ramp doodads placed at base plateaus: ${rampPlacements.length}`,
+              ...rampPlacements.map((placement) =>
+                `  Base ${placement.base}: doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
+              ),
               `ISOM diamonds: ${diamonds.length}`,
               `Painted: ${counters.painted}`,
               `Skipped: ${counters.skipped}`,
