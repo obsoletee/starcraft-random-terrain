@@ -341,13 +341,13 @@ function openGeneratorDialog(
                 : "",
               "",
               "UNIT-SPECIFIC PASSABILITY (units.dat collision extents)",
-              unitPassabilityReports
-                ? ...unitPassabilityReports.map((unit) => unit.available
+              ...(unitPassabilityReports
+                ? unitPassabilityReports.map((unit) => unit.available
                     ? `${unit.name}: regions ${unit.components}, largest ${unit.largest} minitiles, passable centres ${unit.passableCells}`
                     : `${unit.name}: unit data unavailable or not a ground unit`)
-                : gameDataLoaded
-                  ? "Unit table unavailable."
-                  : "Game data could not be loaded; unit-specific analysis skipped.",
+                : [gameDataLoaded
+                    ? "Unit table unavailable."
+                    : "Game data could not be loaded; unit-specific analysis skipped."]),
               "Unit footprints use real units.dat extents; movement/pathing is still approximated on the minitile grid.",
               "",
               "Terrain mapping:",
