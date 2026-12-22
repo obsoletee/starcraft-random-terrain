@@ -154,9 +154,9 @@ export function generateNaturalTerrain(
     rankByIndex[ranked[rank].index] = rank;
   }
 
-  // Build a seeded network of local landscape districts. The number of
-  // districts follows map area; it is deliberately unrelated to player count.
-  // A compact map gets a few connected local areas, while large maps gain more.
+  // Build a seeded network of local landscape districts. Their count follows
+  // map area, never player count; blue-noise placement keeps the geography
+  // organic instead of aligning the districts to a hidden rectangular grid.
   const routeNoise = (x: number, y: number, salt: number): number =>
     fractalNoise2D(x, y, normalizedSeed ^ salt, 2, 0.58);
   const nextRandom = (() => {
@@ -168,18 +168,34 @@ export function generateNaturalTerrain(
   })();
   type District = { x: number; y: number };
   type Link = { a: District; b: District; bend: number };
-  const columns = Math.max(1, Math.ceil(width / 48));
-  const rows = Math.max(1, Math.ceil(height / 48));
+  // Seeded Poisson-like placement avoids the visible rows and columns created
+  // by jittering a rectangular grid. A best-candidate fallback guarantees the
+  // requested number of districts even on compact maps.
+  const districtCount = Math.max(3, Math.min(48, Math.round(size / 1800)));
+  const marginX = Math.min(width * 0.12, 8);
+  const marginY = Math.min(height * 0.12, 8);
+  const minSpacing = Math.sqrt(size / districtCount) * 0.68;
   const districts: District[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const cellWidth = width / columns;
-      const cellHeight = height / rows;
-      districts.push({
-        x: (column + 0.5) * cellWidth + (nextRandom() - 0.5) * cellWidth * 0.28,
-        y: (row + 0.5) * cellHeight + (nextRandom() - 0.5) * cellHeight * 0.28,
-      });
+  for (let index = 0; index < districtCount; index += 1) {
+    let best: District | null = null;
+    let bestClearance = -1;
+    for (let attempt = 0; attempt < 72; attempt += 1) {
+      const candidate = {
+        x: marginX + nextRandom() * Math.max(1, width - marginX * 2),
+        y: marginY + nextRandom() * Math.max(1, height - marginY * 2),
+      };
+      const clearance = districts.length === 0
+        ? Number.POSITIVE_INFINITY
+        : Math.min(...districts.map((district) =>
+          Math.hypot(candidate.x - district.x, candidate.y - district.y),
+        ));
+      if (clearance > bestClearance) {
+        best = candidate;
+        bestClearance = clearance;
+      }
+      if (clearance >= minSpacing) break;
     }
+    if (best) districts.push(best);
   }
 
   // A minimum spanning network keeps districts connected without imposing a
