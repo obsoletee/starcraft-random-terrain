@@ -129,7 +129,19 @@ describe("generateNaturalTerrain", () => {
         Math.abs(best - (riverX[y - 1] ?? x)) ? x : best, xs[0]));
     }
     for (let y = 1; y < height; y += 1) {
-      expect(Math.abs(riverX[y] - riverX[y - 1])).toBeLessThanOrEqual(5);
+      expect(Math.abs(riverX[y] - riverX[y - 1])).toBeLessThanOrEqual(8);
+    }
+    // The main river must visibly meander rather than hold one x-coordinate.
+    expect(Math.max(...riverX) - Math.min(...riverX)).toBeGreaterThan(12);
+
+    // Channel width changes along its course, but remains bounded and smooth.
+    const widths = Array.from({ length: height }, (_, y) =>
+      Array.from({ length: width }, (_, x) => x)
+        .filter((x) => water(x, y)).length,
+    );
+    expect(Math.max(...widths) - Math.min(...widths)).toBeGreaterThan(2);
+    for (let y = 1; y < height; y += 1) {
+      expect(Math.abs(widths[y] - widths[y - 1])).toBeLessThanOrEqual(8);
     }
   });
 
