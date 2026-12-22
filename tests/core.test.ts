@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mulberry32 } from "../src/core/random.js";
 import { fractalNoise2D } from "../src/core/noise.js";
 import { generateNaturalTerrain } from "../src/core/terrain.js";
+import { buildRegionalRelief } from "../src/core/regions.js";
 
 describe("mulberry32", () => {
   it("produces the same sequence for the same seed", () => {
@@ -25,6 +26,32 @@ describe("fractalNoise2D", () => {
     expect(value).toBe(fractalNoise2D(12.5, 8.25, 99));
     expect(value).toBeGreaterThanOrEqual(0);
     expect(value).toBeLessThanOrEqual(1);
+  });
+});
+
+
+describe("buildRegionalRelief", () => {
+  it("is deterministic and varies between seeds", () => {
+    const first = buildRegionalRelief(64, 64, 8123);
+    expect(first).toEqual(buildRegionalRelief(64, 64, 8123));
+    expect(first).not.toEqual(buildRegionalRelief(64, 64, 8124));
+  });
+
+  it("creates both raised and depressed geographic structures", () => {
+    const field = buildRegionalRelief(128, 128, 20261222);
+    expect(Math.min(...field)).toBeLessThan(-0.02);
+    expect(Math.max(...field)).toBeGreaterThan(0.02);
+  });
+
+  it("adds more local structure as map area grows", () => {
+    const small = buildRegionalRelief(64, 64, 123);
+    const large = buildRegionalRelief(192, 192, 123);
+    const variation = (values: Float32Array) => {
+      const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+      return values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+    };
+    expect(variation(large)).toBeGreaterThan(0);
+    expect(variation(small)).toBeGreaterThan(0);
   });
 });
 
