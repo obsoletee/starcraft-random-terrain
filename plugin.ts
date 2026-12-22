@@ -296,63 +296,6 @@ function openGeneratorDialog(
               }
             });
 
-            const report = await api.terrain.checkIsom();
-            const liveScenario = api.document.scenario();
-            const loadedTileset = api.tileset.raw();
-            const walkability = liveScenario && loadedTileset
-              ? buildWalkabilityMap(
-                  liveScenario.tiles,
-                  liveScenario.width,
-                  liveScenario.height,
-                  loadedTileset.tileset,
-                )
-              : null;
-            const passageAnalysis = walkability ? analyzeNarrowPassages(walkability, 2) : null;
-            const narrowestPassage = passageAnalysis?.narrowPassages.reduce(
-              (narrowest, passage) => Math.min(narrowest, passage.estimatedWidth),
-              Number.POSITIVE_INFINITY,
-            ) ?? null;
-            const largestWalkableRegion = walkability?.components.reduce(
-              (largest, component) => Math.max(largest, component.size),
-              0,
-            ) ?? 0;
-
-            // Use collision extents from the actual units.dat table, not guessed unit sizes.
-            const gameDataLoaded = await api.data.load();
-            const unitTable = gameDataLoaded ? api.data.units() : null;
-            const unitPassabilityReports = unitTable && walkability
-              ? [
-                  { id: 0, name: "Marine" },
-                  { id: 37, name: "Zergling" },
-                  { id: 39, name: "Ultralisk" },
-                  { id: 65, name: "Zealot" },
-                  { id: 66, name: "Dragoon" },
-                  { id: 5, name: "Siege Tank" },
-                ].map((unit) => {
-                  const id = unit.id;
-                  const flags = unitTable.flags[id] ?? 0;
-                  if (id >= unitTable.flags.length || (flags & 0x01) !== 0 || (flags & 0x04) !== 0) {
-                    return { ...unit, available: false as const };
-                  }
-                  const passable = buildUnitPassabilityMap(walkability, {
-                    left: unitTable.extentLeft[id],
-                    up: unitTable.extentUp[id],
-                    right: unitTable.extentRight[id],
-                    down: unitTable.extentDown[id],
-                  });
-                  const largest = passable.components.reduce(
-                    (value, component) => Math.max(value, component.size),
-                    0,
-                  );
-                  return {
-                    ...unit,
-                    available: true as const,
-                    components: passable.components.length,
-                    largest,
-                    passableCells: passable.walkableCount,
-                  };
-                })
-              : null;
             const doodadCategories = api.palette.doodadCategories();
             const doodadInventory = doodadCategories.flatMap((category) =>
               category.doodads.map((doodad) => ({
@@ -449,6 +392,63 @@ function openGeneratorDialog(
               });
             }
 
+            const report = await api.terrain.checkIsom();
+            const liveScenario = api.document.scenario();
+            const loadedTileset = api.tileset.raw();
+            const walkability = liveScenario && loadedTileset
+              ? buildWalkabilityMap(
+                  liveScenario.tiles,
+                  liveScenario.width,
+                  liveScenario.height,
+                  loadedTileset.tileset,
+                )
+              : null;
+            const passageAnalysis = walkability ? analyzeNarrowPassages(walkability, 2) : null;
+            const narrowestPassage = passageAnalysis?.narrowPassages.reduce(
+              (narrowest, passage) => Math.min(narrowest, passage.estimatedWidth),
+              Number.POSITIVE_INFINITY,
+            ) ?? null;
+            const largestWalkableRegion = walkability?.components.reduce(
+              (largest, component) => Math.max(largest, component.size),
+              0,
+            ) ?? 0;
+
+            // Use collision extents from the actual units.dat table, not guessed unit sizes.
+            const gameDataLoaded = await api.data.load();
+            const unitTable = gameDataLoaded ? api.data.units() : null;
+            const unitPassabilityReports = unitTable && walkability
+              ? [
+                  { id: 0, name: "Marine" },
+                  { id: 37, name: "Zergling" },
+                  { id: 39, name: "Ultralisk" },
+                  { id: 65, name: "Zealot" },
+                  { id: 66, name: "Dragoon" },
+                  { id: 5, name: "Siege Tank" },
+                ].map((unit) => {
+                  const id = unit.id;
+                  const flags = unitTable.flags[id] ?? 0;
+                  if (id >= unitTable.flags.length || (flags & 0x01) !== 0 || (flags & 0x04) !== 0) {
+                    return { ...unit, available: false as const };
+                  }
+                  const passable = buildUnitPassabilityMap(walkability, {
+                    left: unitTable.extentLeft[id],
+                    up: unitTable.extentUp[id],
+                    right: unitTable.extentRight[id],
+                    down: unitTable.extentDown[id],
+                  });
+                  const largest = passable.components.reduce(
+                    (value, component) => Math.max(value, component.size),
+                    0,
+                  );
+                  return {
+                    ...unit,
+                    available: true as const,
+                    components: passable.components.length,
+                    largest,
+                    passableCells: passable.walkableCount,
+                  };
+                })
+              : null;
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
