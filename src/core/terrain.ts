@@ -298,8 +298,29 @@ export function generateNaturalTerrain(
   for (let trail = 0; trail < sideTrailCount && links.length > 0; trail += 1) {
     const parent = links[Math.floor(nextRandom() * links.length)];
     const startT = 0.22 + nextRandom() * 0.56;
-    const startX = parent.a.x + (parent.b.x - parent.a.x) * startT;
-    const startY = parent.a.y + (parent.b.y - parent.a.y) * startT;
+    const targetX = parent.a.x + (parent.b.x - parent.a.x) * startT;
+    const targetY = parent.a.y + (parent.b.y - parent.a.y) * startT;
+    // Parent routes curve away from the straight segment between their
+    // district endpoints. Anchor the branch to an actual painted route pixel
+    // so secondary trails cannot become disconnected by geometric drift.
+    let startX = -1;
+    let startY = -1;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    const anchorRadius = Math.ceil(routeRadius * 3);
+    for (let py = Math.max(0, Math.floor(targetY - anchorRadius));
+      py <= Math.min(height - 1, Math.ceil(targetY + anchorRadius)); py += 1) {
+      for (let px = Math.max(0, Math.floor(targetX - anchorRadius));
+        px <= Math.min(width - 1, Math.ceil(targetX + anchorRadius)); px += 1) {
+        if (routeMask[py * width + px] !== 1) continue;
+        const distance = Math.hypot(px - targetX, py - targetY);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          startX = px;
+          startY = py;
+        }
+      }
+    }
+    if (startX < 0) continue;
     const angle = nextRandom() * Math.PI * 2;
     const length = Math.min(width, height) * (0.10 + nextRandom() * 0.12);
     const endX = Math.max(2, Math.min(width - 3, startX + Math.cos(angle) * length));
