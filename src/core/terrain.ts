@@ -363,6 +363,60 @@ export function generateNaturalTerrain(
     }
   }
 
+  // Deliberate stream crossings are carved across selected backbone routes.
+  // Their channels run perpendicular to the road and are sized to be visible
+  // to the bridge-footprint search (rather than relying on random coincidence).
+  const bridgeWaterMask = new Uint8Array(size);
+  const backboneLinks = links.slice(0, Math.max(0, districts.length - 1));
+  const crossingCount = Math.min(backboneLinks.length, Math.max(1, Math.round(size / 12000)));
+  const crossingOrder = backboneLinks.map((link, index) => ({
+    link,
+    index,
+    order: nextRandom(),
+  })).sort((a, b) => a.order - b.order);
+  for (const { link } of crossingOrder.slice(0, crossingCount)) {
+    const t = 0.34 + nextRandom() * 0.32;
+    const targetX = link.a.x + (link.b.x - link.a.x) * t;
+    const targetY = link.a.y + (link.b.y - link.a.y) * t;
+    const searchRadius = Math.ceil(Math.min(width, height) * 0.16 + routeRadius * 2);
+    let centerX = -1;
+    let centerY = -1;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (let py = Math.max(0, Math.floor(targetY - searchRadius));
+      py <= Math.min(height - 1, Math.ceil(targetY + searchRadius)); py += 1) {
+      for (let px = Math.max(0, Math.floor(targetX - searchRadius));
+        px <= Math.min(width - 1, Math.ceil(targetX + searchRadius)); px += 1) {
+        if (routeMask[py * width + px] !== 1) continue;
+        const distance = Math.hypot(px - targetX, py - targetY);
+        if (distance < nearest) {
+          nearest = distance;
+          centerX = px;
+          centerY = py;
+        }
+      }
+    }
+    if (centerX < 0) continue;
+    const tangentLength = Math.hypot(link.b.x - link.a.x, link.b.y - link.a.y) || 1;
+    const tangentX = (link.b.x - link.a.x) / tangentLength;
+    const tangentY = (link.b.y - link.a.y) / tangentLength;
+    const normalX = -tangentY;
+    const normalY = tangentX;
+    const halfDeckSpan = Math.max(6, Math.min(8, routeRadius * 1.8));
+    const halfChannelWidth = Math.max(2.2, Math.min(3.2, routeRadius * 0.72));
+    const bounds = Math.ceil(halfDeckSpan + halfChannelWidth + 1);
+    for (let py = Math.max(0, centerY - bounds); py <= Math.min(height - 1, centerY + bounds); py += 1) {
+      for (let px = Math.max(0, centerX - bounds); px <= Math.min(width - 1, centerX + bounds); px += 1) {
+        const dx = px - centerX;
+        const dy = py - centerY;
+        const alongRoute = dx * tangentX + dy * tangentY;
+        const acrossRoute = dx * normalX + dy * normalY;
+        if ((alongRoute / halfDeckSpan) ** 2 + (acrossRoute / halfChannelWidth) ** 2 <= 1) {
+          bridgeWaterMask[py * width + px] = 1;
+        }
+      }
+    }
+  }
+
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
     const x = index % width;
@@ -451,13 +505,16 @@ export function generateNaturalTerrain(
     // remains independent of routes, so a route can genuinely meet a stream
     // instead of flattening every potential crossing into ordinary ground.
     const hasExplicitWaterLayout = waterLayout === "river" || waterLayout === "islands";
-    const landform: Landform = hasExplicitWaterLayout
-      ? structuredWater ? "water" : onMainRoute ? "ground" : rankedLandform === "water" ? "ground" : rankedLandform
-      : structuredWater || rankedLandform === "water"
-        ? "water"
-        : onMainRoute
-          ? "ground"
-          : rankedLandform;
+    const deliberateBridgeWater = bridgeWaterMask[index] === 1;
+    const landform: Landform = deliberateBridgeWater
+      ? "water"
+      : hasExplicitWaterLayout
+        ? structuredWater ? "water" : onMainRoute ? "ground" : rankedLandform === "water" ? "ground" : rankedLandform
+        : structuredWater || rankedLandform === "water"
+          ? "water"
+          : onMainRoute
+            ? "ground"
+            : rankedLandform;
     const restrictedNoise = fractalNoise2D(
       nx * 10.5 + 27.1, ny * 10.5 - 14.3,
       normalizedSeed ^ 0x165667b1, 2, 0.56,
