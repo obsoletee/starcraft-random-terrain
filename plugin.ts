@@ -1,6 +1,6 @@
 import type { PluginApi } from "@scm-js/plugin-api";
 import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
-import { analyzeNarrowPassages, buildWalkabilityMap } from "./src/core/walkability.js";
+import { analyzeNarrowPassages, buildUnitPassabilityMap, buildWalkabilityMap } from "./src/core/walkability.js";
 
 const LANDFORM_COLOURS: Record<string, string> = {
   water: "#285f86",
@@ -268,6 +268,43 @@ function openGeneratorDialog(
               (largest, component) => Math.max(largest, component.size),
               0,
             ) ?? 0;
+
+            // Use collision extents from the actual units.dat table, not guessed unit sizes.
+            const gameDataLoaded = await api.data.load();
+            const unitTable = gameDataLoaded ? api.data.units() : null;
+            const unitPassabilityReports = unitTable && walkability
+              ? [
+                  { id: 0, name: "Marine" },
+                  { id: 37, name: "Zergling" },
+                  { id: 39, name: "Ultralisk" },
+                  { id: 65, name: "Zealot" },
+                  { id: 66, name: "Dragoon" },
+                  { id: 5, name: "Siege Tank" },
+                ].map((unit) => {
+                  const id = unit.id;
+                  const flags = unitTable.flags[id] ?? 0;
+                  if (id >= unitTable.flags.length || (flags & 0x01) !== 0 || (flags & 0x04) !== 0) {
+                    return { ...unit, available: false as const };
+                  }
+                  const passable = buildUnitPassabilityMap(walkability, {
+                    left: unitTable.extentLeft[id],
+                    up: unitTable.extentUp[id],
+                    right: unitTable.extentRight[id],
+                    down: unitTable.extentDown[id],
+                  });
+                  const largest = passable.components.reduce(
+                    (value, component) => Math.max(value, component.size),
+                    0,
+                  );
+                  return {
+                    ...unit,
+                    available: true as const,
+                    components: passable.components.length,
+                    largest,
+                    passableCells: passable.walkableCount,
+                  };
+                })
+              : null;
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
@@ -302,6 +339,16 @@ function openGeneratorDialog(
               passageAnalysis
                 ? "Width is a geometric estimate, not a unit collision guarantee."
                 : "",
+              "",
+              "UNIT-SPECIFIC PASSABILITY (units.dat collision extents)",
+              unitPassabilityReports
+                ? ...unitPassabilityReports.map((unit) => unit.available
+                    ? `${unit.name}: regions ${unit.components}, largest ${unit.largest} minitiles, passable centres ${unit.passableCells}`
+                    : `${unit.name}: unit data unavailable or not a ground unit`)
+                : gameDataLoaded
+                  ? "Unit table unavailable."
+                  : "Game data could not be loaded; unit-specific analysis skipped.",
+              "Unit footprints use real units.dat extents; movement/pathing is still approximated on the minitile grid.",
               "",
               "Terrain mapping:",
               "Gameplay geometry: water / ground / raised / ridge",
