@@ -386,18 +386,37 @@ export function generateNaturalTerrain(
     // these masks intentionally intersect the travel network.
     let structuredWater = false;
     if (waterLayout === "river") {
+      // The main channel follows a slowly wandering valley. Several smooth
+      // scales are combined so it changes direction over the map instead of
+      // becoming a near-straight vertical stripe for unlucky seeds.
+      const riverDrift = routeNoise(ny * 2.15 + 17.4, 6.2, 0x3c6ef372) - 0.5;
+      const riverBend = routeNoise(ny * 4.7 - 3.8, 13.6, 0x7f4a7c15) - 0.5;
       const riverCenter = 0.50 +
-        (routeNoise(ny * 3.1 + 17.4, 6.2, 0x3c6ef372) - 0.5) * 0.34 +
-        Math.sin(ny * Math.PI * 2.1 + 0.7) * 0.055;
-      const riverWidth = 0.035 +
-        0.012 * (0.5 + 0.5 * Math.sin(ny * Math.PI * 3.0 + 1.1));
-      const tributaryCenter = 0.5 +
-        (routeNoise(nx * 2.7 - 8.1, 4.4, 0xa54ff53a) - 0.5) * 0.24;
-      const tributaryWidth = 0.014;
+        riverDrift * 0.52 +
+        riverBend * 0.22 +
+        Math.sin(ny * Math.PI * 2.25 + 0.7) * 0.075 +
+        Math.sin(ny * Math.PI * 5.1 + 1.9) * 0.025;
+      // Width changes gradually along the river: broad bends and pools
+      // alternate with narrower reaches without creating abrupt blobs.
+      const widthNoise = routeNoise(ny * 3.4 + 21.1, 8.7, 0xa54ff53a);
+      const riverWidth = 0.014 + widthNoise * 0.012 +
+        0.003 * (0.5 + 0.5 * Math.sin(ny * Math.PI * 4.2 + 0.4));
+
+      // A smaller tributary enters from the western edge and curves toward
+      // the main channel. Its centreline and width both vary smoothly; it
+      // deliberately does not form a ruler-straight horizontal bar.
+      const tributaryDrift = routeNoise(nx * 2.2 - 8.1, 4.4, 0xa54ff53a) - 0.5;
+      const tributaryBend = routeNoise(nx * 5.0 + 12.3, 9.1, 0x510e527f) - 0.5;
+      const tributaryCenter = 0.52 +
+        tributaryDrift * 0.42 +
+        tributaryBend * 0.16 +
+        Math.sin(nx * Math.PI * 2.0 + 0.8) * 0.045;
+      const tributaryWidth = 0.007 +
+        routeNoise(nx * 3.0 + 5.6, 2.7, 0x1f83d9ab) * 0.007;
+      const tributaryJoinsMain = nx < riverCenter - 0.012 && nx > 0.045;
       structuredWater =
         Math.abs(nx - riverCenter) <= riverWidth ||
-        (nx < 0.48 && Math.abs(ny - tributaryCenter) <= tributaryWidth &&
-          nx > 0.08 && nx < 0.48);
+        (tributaryJoinsMain && Math.abs(ny - tributaryCenter) <= tributaryWidth);
     } else if (waterLayout === "islands") {
       // An archipelago is a continuous geographic field, not a collection of
       // circles placed on the route graph. Broad warped noise creates irregular
