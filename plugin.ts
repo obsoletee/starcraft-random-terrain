@@ -54,13 +54,6 @@ function openGeneratorDialog(
       ? Math.max(0, Math.min(0xffffffff, Math.floor(parsed))) >>> 0
       : generatedSeed;
   };
-  const randomSeedButton = w.button("Random seed", {
-    onClick: () => {
-      generatedSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
-      seedInput.value = String(generatedSeed);
-      refreshPreview();
-    },
-  });
   const widthInput = w.number({ value: 128, min: 32, max: 256 });
   const heightInput = w.number({ value: 128, min: 32, max: 256 });
   let mapWidth = 128;
@@ -122,6 +115,14 @@ function openGeneratorDialog(
       `Cells: ${model.cells.length}`,
     ].join("\n");
   };
+
+  const randomSeedButton = w.button("Random seed", {
+    onClick: () => {
+      generatedSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
+      seedInput.value = String(generatedSeed);
+      refreshPreview();
+    },
+  });
 
   refreshPreview();
   seedInput.addEventListener("change", refreshPreview);
