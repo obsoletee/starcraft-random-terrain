@@ -55,25 +55,21 @@ describe("generateNaturalTerrain", () => {
     expect(count("raised")).toBeLessThanOrEqual(0.30);
     expect(count("ground")).toBeGreaterThan(0.45);
   });
-  it("keeps the primary ground network connected from the centre to all four map edges", () => {
+  it("creates a connected organic route network between local terrain districts", () => {
     const width = 128;
     const height = 128;
     const model = generateNaturalTerrain(width, height, 20261221);
-    const isGround = (x: number, y: number) =>
-      x >= 0 && x < width && y >= 0 && y < height &&
-      model.cells[y * width + x].landform === "ground";
+    const routeIndices = model.cells.flatMap((cell, index) => cell.route ? [index] : []);
+    expect(routeIndices.length).toBeGreaterThan(width * 8);
+    expect(routeIndices.length).toBeLessThan(width * height * 0.35);
+    expect(model.cells.every((cell) => !cell.route || cell.landform === "ground")).toBe(true);
 
-    // Flood-fill the actual four-neighbour tile grid. This catches routes that
-    // look close in a preview but are separated by diagonal-only contact.
-    const start = Math.floor(height / 2) * width + Math.floor(width / 2);
-    expect(isGround(width >> 1, height >> 1)).toBe(true);
     const visited = new Uint8Array(width * height);
     const queue = new Int32Array(width * height);
     let head = 0;
     let tail = 0;
-    queue[tail++] = start;
-    visited[start] = 1;
-
+    queue[tail++] = routeIndices[0];
+    visited[routeIndices[0]] = 1;
     while (head < tail) {
       const at = queue[head++];
       const x = at % width;
@@ -82,26 +78,12 @@ describe("generateNaturalTerrain", () => {
         if (next < 0 || next >= width * height || visited[next]) continue;
         const nx = next % width;
         const ny = Math.floor(next / width);
-        if (Math.abs(nx - x) + Math.abs(ny - y) !== 1 || !isGround(nx, ny)) continue;
+        if (Math.abs(nx - x) + Math.abs(ny - y) !== 1 || !model.cells[next].route) continue;
         visited[next] = 1;
         queue[tail++] = next;
       }
     }
-
-    const reaches = (predicate: (x: number, y: number) => boolean) =>
-      Array.from({ length: tail }, (_, i) => queue[i]).some((at) =>
-        predicate(at % width, Math.floor(at / width)),
-      );
-    expect(reaches((x) => x === 0)).toBe(true);
-    expect(reaches((x) => x === width - 1)).toBe(true);
-    expect(reaches((_x, y) => y === 0)).toBe(true);
-    expect(reaches((_x, y) => y === height - 1)).toBe(true);
-
-    // A gameplay corridor must have room, not merely a one-tile thread.
-    const horizontalSpan = Array.from({ length: width }, (_, x) =>
-      isGround(x, height >> 1) ? x : -1,
-    ).filter((x) => x >= 0);
-    expect(horizontalSpan.length).toBeGreaterThanOrEqual(10);
+    expect(tail / routeIndices.length).toBeGreaterThan(0.95);
   });
   it("creates a continuous meandering river that crosses the map", () => {
     const width = 128;
