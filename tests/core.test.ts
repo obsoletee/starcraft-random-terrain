@@ -125,3 +125,59 @@ describe("generateNaturalTerrain", () => {
     expect(() => generateNaturalTerrain(10, 10, 1, { waterRatio: 0.5, ridgeRatio: 0.3, raisedRatio: 0.2 })).toThrow(RangeError);
   });
 });
+
+import { buildWalkabilityMap } from "../src/core/walkability.js";
+
+describe("buildWalkabilityMap", () => {
+  const makeTileset = (blockedSlots: number[] = []) => {
+    const megatileFlags = new Uint16Array(16);
+    megatileFlags.fill(1);
+    for (const slot of blockedSlots) megatileFlags[slot] = 0;
+    return {
+      groups: [{ megatiles: new Uint16Array(16) }],
+      megatileCount: 1,
+      // Set the VX4 flip bit on every reference; walkability still belongs
+      // to the VF4 slot and must not move to a neighbouring grid position.
+      megatileRefs: new Uint32Array(16).fill(1),
+      megatileFlags,
+    };
+  };
+
+  it("expands MTXM tiles to a 4x finer minitile grid", () => {
+    const map = buildWalkabilityMap([0], 1, 1, makeTileset());
+    expect(map.minitileWidth).toBe(4);
+    expect(map.minitileHeight).toBe(4);
+    expect(map.cells).toEqual(new Uint8Array(16).fill(1));
+    expect(map.walkableCount).toBe(16);
+    expect(map.blockedCount).toBe(0);
+    expect(map.components).toHaveLength(1);
+    expect(map.components[0]).toMatchObject({
+      size: 16,
+      minX: 0,
+      minY: 0,
+      maxX: 3,
+      maxY: 3,
+      edgeMask: 15,
+    });
+  });
+
+  it("detects disconnected regions across a blocked tile boundary", () => {
+    const blockedLeftColumn = [0, 4, 8, 12];
+    const map = buildWalkabilityMap([0, 0x0010], 2, 1, makeTileset(blockedLeftColumn));
+    expect(map.components.map((component) => component.size).sort((a, b) => a - b))
+      .toEqual([12, 16]);
+    expect(map.components.some((component) => (component.edgeMask & 2) !== 0)).toBe(true);
+  });
+
+  it("counts invalid MTXM references as blocked instead of throwing", () => {
+    const map = buildWalkabilityMap([0x7ff0], 1, 1, makeTileset());
+    expect(map.invalidTileCount).toBe(1);
+    expect(map.walkableCount).toBe(0);
+    expect(map.blockedCount).toBe(16);
+    expect(map.components).toHaveLength(0);
+  });
+
+  it("rejects mismatched map dimensions", () => {
+    expect(() => buildWalkabilityMap([0], 2, 1, makeTileset())).toThrow(RangeError);
+  });
+});
