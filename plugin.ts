@@ -476,7 +476,7 @@ function openGeneratorDialog(
               ),
               `Bridge doodads available in Jungle palette: ${bridgeCandidates.length}`,
               ...bridgeCandidates.slice(0, 8).map((doodad) =>
-                `  Candidate #${doodad.id}: ${doodad.name} (${doodad.width}×${doodad.height}), axes: ${doodad.axes.join(",") || "none"}`,
+                `  Candidate #${doodad.id}: ${doodad.name} (${doodad.width}×${doodad.height}), axes: ${String(doodad.axes ?? "none")}`,
               ),
               `Route-water cells: ${bridgeDiagnostics.routeWaterCells}`,
               `Bridge footprints containing route water: ${bridgeDiagnostics.footprintCandidates}`,
