@@ -145,17 +145,21 @@ export function generateNaturalTerrain(
   // adding terrain detail. The routes are gently warped, not perfectly straight,
   // and cross at a central junction so the map has an immediately readable
   // primary travel network. A route is gameplay geometry, not surface styling.
-  // Two primary lanes are deliberately broad enough for easy navigation,
-  // but taper near the map edges to avoid turning the whole map into a grid.
-  // Their bends are low-frequency and seed-dependent for natural variation.
+  // Primary lanes are measured in map-tile proportions, not visual line widths.
+  // At 128x128 they remain roughly 12-15 tiles wide, leaving room for groups
+  // of units and practical movement. Their bends are low-frequency and seeded.
   const routeNoise = (x: number, y: number, salt: number): number =>
     fractalNoise2D(x, y, normalizedSeed ^ salt, 2, 0.58);
   const routeYAt = (nx: number): number =>
-    0.5 + (routeNoise(nx * 1.8 + 41.3, 3.7, 0x51ed270b) - 0.5) * 0.30;
+    0.5 + (routeNoise(nx * 1.8 + 41.3, 3.7, 0x51ed270b) - 0.5) *
+      0.30 * Math.sin(Math.PI * nx);
   const routeXAt = (ny: number): number =>
-    0.5 + (routeNoise(8.9, ny * 1.7 - 19.1, 0x7f4a7c15) - 0.5) * 0.30;
-  const routeWidthAt = (position: number): number =>
-    0.024 + 0.010 * Math.sin(Math.PI * position) ** 2;
+    0.5 + (routeNoise(8.9, ny * 1.7 - 19.1, 0x7f4a7c15) - 0.5) *
+      0.30 * Math.sin(Math.PI * ny);
+  // These are half-widths. On a 128-tile map, primary lanes are about
+  // 12-15 tiles across, not narrow decorative trails.
+  const routeHalfWidthAt = (position: number): number =>
+    0.045 + 0.012 * Math.sin(Math.PI * position) ** 2;
   const distanceToSegment = (
     px: number, py: number,
     ax: number, ay: number,
@@ -178,17 +182,18 @@ export function generateNaturalTerrain(
     const ny = y / Math.max(1, height - 1);
     const horizontalDistance = Math.abs(ny - routeYAt(nx));
     const verticalDistance = Math.abs(nx - routeXAt(ny));
-    const horizontalWidth = routeWidthAt(nx);
-    const verticalWidth = routeWidthAt(ny);
+    const horizontalWidth = routeHalfWidthAt(nx);
+    const verticalWidth = routeHalfWidthAt(ny);
     const onMainRoute =
       horizontalDistance <= horizontalWidth ||
       verticalDistance <= verticalWidth;
     // A small central interchange gives players a readable decision point
     // without adding a maze of secondary corridors.
-    const centralHub = Math.hypot(nx - 0.5, ny - 0.5) <= 0.075;
-    // Two short diagonal connectors create optional local loops between the
-    // main lanes. They terminate on the primary routes rather than reaching
-    // every map edge, preserving a clear hierarchy of routes.
+    const centralHub = Math.hypot(nx - 0.5, ny - 0.5) <= 0.09;
+    // Secondary connectors are also genuine movement corridors. At 128x128,
+    // their roughly 7-tile width is suitable for small/medium unit traffic;
+    // they are intentionally narrower than the primary lanes, not one-tile
+    // decorative lines.
     const upperConnectorDistance = distanceToSegment(
       nx, ny,
       0.29, routeYAt(0.29),
@@ -200,8 +205,8 @@ export function generateNaturalTerrain(
       routeXAt(0.71), 0.71,
     );
     const onSecondaryRoute =
-      upperConnectorDistance <= 0.012 ||
-      lowerConnectorDistance <= 0.012;
+      upperConnectorDistance <= 0.028 ||
+      lowerConnectorDistance <= 0.028;
 
     const rank = rankByIndex[index];
     const rankedLandform: Landform =
