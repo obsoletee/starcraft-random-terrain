@@ -314,6 +314,14 @@ function openGeneratorDialog(
               .sort((a, b) => a.width * a.height - b.width * b.height);
             const rampPlacements: Array<{ doodad: number; x: number; y: number }> = [];
             const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
+            const bridgeDiagnostics = {
+              routeWaterCells: model.cells.filter((cell) => cell.route && cell.water).length,
+              footprintCandidates: 0,
+              bankAligned: 0,
+              placementRejected: 0,
+              placementAttempts: 0,
+              placementFailed: 0,
+            };
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
@@ -371,6 +379,7 @@ function openGeneratorDialog(
                       }
                       const footprint = bridge.width * bridge.height;
                       if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
+                      bridgeDiagnostics.footprintCandidates += 1;
                       const horizontal = bridge.width >= bridge.height;
                       const crossesBanks = horizontal
                         ? model.cells[(y + Math.floor(bridge.height / 2)) * mapWidth + x]?.water === false &&
@@ -378,10 +387,19 @@ function openGeneratorDialog(
                         : model.cells[y * mapWidth + x + Math.floor(bridge.width / 2)]?.water === false &&
                           model.cells[(y + bridge.height - 1) * mapWidth + x + Math.floor(bridge.width / 2)]?.water === false;
                       if (!crossesBanks) continue;
+                      bridgeDiagnostics.bankAligned += 1;
+                      bridgeDiagnostics.placementAttempts += 1;
                       const verdict = api.query.doodadPlacement(bridge.id, x, y);
-                      if (!verdict?.ok) continue;
+                      if (!verdict?.ok) {
+                        bridgeDiagnostics.placementRejected += 1;
+                        continue;
+                      }
                       const index = tx.placeDoodad(bridge.id, x, y);
-                      if (index >= 0) bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                      if (index >= 0) {
+                        bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                      } else {
+                        bridgeDiagnostics.placementFailed += 1;
+                      }
                     }
                   }
                 }
@@ -456,6 +474,16 @@ function openGeneratorDialog(
               ...rampPlacements.map((placement) =>
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
               ),
+              `Bridge doodads available in Jungle palette: ${bridgeCandidates.length}`,
+              ...bridgeCandidates.slice(0, 8).map((doodad) =>
+                `  Candidate #${doodad.id}: ${doodad.name} (${doodad.width}×${doodad.height}), axes: ${doodad.axes.join(",") || "none"}`,
+              ),
+              `Route-water cells: ${bridgeDiagnostics.routeWaterCells}`,
+              `Bridge footprints containing route water: ${bridgeDiagnostics.footprintCandidates}`,
+              `Footprints aligned with both banks: ${bridgeDiagnostics.bankAligned}`,
+              `Exact CV5 placement checks rejected: ${bridgeDiagnostics.placementRejected}`,
+              `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
+              `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               ...bridgePlacements.map((placement) =>
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), water cells: ${placement.waterCells}`,
