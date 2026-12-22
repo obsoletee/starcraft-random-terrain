@@ -126,7 +126,7 @@ describe("generateNaturalTerrain", () => {
   });
 });
 
-import { buildWalkabilityMap } from "../src/core/walkability.js";
+import { buildUnitPassabilityMap, buildWalkabilityMap } from "../src/core/walkability.js";
 
 describe("buildWalkabilityMap", () => {
   const makeTileset = (blockedSlots: number[] = []) => {
@@ -236,5 +236,59 @@ describe("analyzeNarrowPassages", () => {
   it("rejects invalid clearance thresholds", () => {
     const map = makeMap(3, 3, [[1, 1]]);
     expect(() => analyzeNarrowPassages(map, 0)).toThrow(RangeError);
+  });
+});
+
+
+describe("buildUnitPassabilityMap", () => {
+  const makeOpenMap = (width: number, height: number, blocked: Array<[number, number]> = []): WalkabilityMap => {
+    const cells = new Uint8Array(width * height).fill(1);
+    for (const [x, y] of blocked) cells[y * width + x] = 0;
+    return {
+      width: width / 4,
+      height: height / 4,
+      minitileWidth: width,
+      minitileHeight: height,
+      cells,
+      componentIds: new Int32Array(cells.length).fill(-1),
+      components: [],
+      walkableCount: cells.length - blocked.length,
+      blockedCount: blocked.length,
+      invalidTileCount: 0,
+    };
+  };
+
+  it("keeps a small unit passable through a one-minitile-wide corridor only when its footprint fits", () => {
+    const open: Array<[number, number]> = [];
+    for (let y = 1; y <= 5; y += 1) open.push([3, y]);
+    const cells = new Uint8Array(7 * 7);
+    for (const [x, y] of open) cells[y * 7 + x] = 1;
+    const map: WalkabilityMap = {
+      width: 2, height: 2, minitileWidth: 7, minitileHeight: 7,
+      cells, componentIds: new Int32Array(49).fill(-1), components: [],
+      walkableCount: 5, blockedCount: 44, invalidTileCount: 0,
+    };
+
+    const fits = buildUnitPassabilityMap(map, { left: 0, up: 0, right: 0, down: 0 });
+    const doesNotFit = buildUnitPassabilityMap(map, { left: 4, up: 4, right: 4, down: 4 });
+    expect(fits.walkableCount).toBe(5);
+    expect(fits.components).toHaveLength(1);
+    expect(doesNotFit.walkableCount).toBe(0);
+  });
+
+  it("shrinks open areas according to the actual pixel extents", () => {
+    const map = makeOpenMap(9, 9, []);
+    const small = buildUnitPassabilityMap(map, { left: 0, up: 0, right: 0, down: 0 });
+    const larger = buildUnitPassabilityMap(map, { left: 8, up: 8, right: 8, down: 8 });
+    expect(small.walkableCount).toBeGreaterThan(larger.walkableCount);
+    expect(larger.components).toHaveLength(1);
+    expect(larger.components[0].minX).toBeGreaterThan(small.components[0].minX);
+    expect(larger.components[0].maxX).toBeLessThan(small.components[0].maxX);
+  });
+
+  it("rejects negative or non-finite collision extents", () => {
+    const map = makeOpenMap(5, 5);
+    expect(() => buildUnitPassabilityMap(map, { left: -1, up: 0, right: 0, down: 0 })).toThrow(RangeError);
+    expect(() => buildUnitPassabilityMap(map, { left: 0, up: Number.NaN, right: 0, down: 0 })).toThrow(RangeError);
   });
 });
