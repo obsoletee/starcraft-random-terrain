@@ -405,49 +405,53 @@ function openGeneratorDialog(
                       // A bridge can span the crossing horizontally, vertically,
                       // or diagonally. Use the doodad's declared stretch axis instead
                       // of guessing from its bounding-box aspect ratio.
-                      const axis = bridge.axes ?? (bridge.width >= bridge.height ? "e" : "s");
-                      const axisVector = axis === "ne"
-                        ? { x: 1, y: -1 }
-                        : axis === "se"
-                          ? { x: 1, y: 1 }
-                          : axis === "s"
-                            ? { x: 0, y: 1 }
-                            : { x: 1, y: 0 };
-                      const projections: number[] = [];
-                      for (let oy = 0; oy < bridge.height; oy += 1) {
-                        for (let ox = 0; ox < bridge.width; ox += 1) {
-                          projections.push(ox * axisVector.x + oy * axisVector.y);
-                        }
-                      }
-                      const minProjection = Math.min(...projections);
-                      const maxProjection = Math.max(...projections);
-                      const span = Math.max(1, maxProjection - minProjection);
-                      let nearBank = 0;
-                      let farBank = 0;
-                      let middleWater = 0;
-                      let nearSamples = 0;
-                      let farSamples = 0;
-                      for (let oy = 0; oy < bridge.height; oy += 1) {
-                        for (let ox = 0; ox < bridge.width; ox += 1) {
-                          const projection = ox * axisVector.x + oy * axisVector.y;
-                          const cell = model.cells[(y + oy) * mapWidth + x + ox];
-                          if (projection <= minProjection + span * 0.18) {
-                            nearSamples += 1;
-                            if (!cell.water) nearBank += 1;
-                          } else if (projection >= maxProjection - span * 0.18) {
-                            farSamples += 1;
-                            if (!cell.water) farBank += 1;
-                          } else if (cell.water) {
-                            middleWater += 1;
+                      const bridgeAxes = bridge.axes.length > 0
+                        ? bridge.axes
+                        : [bridge.width >= bridge.height ? "e" as const : "s" as const];
+                      const crossesBanks = bridgeAxes.some((axis) => {
+                        const axisVector = axis === "ne"
+                          ? { x: 1, y: -1 }
+                          : axis === "se"
+                            ? { x: 1, y: 1 }
+                            : axis === "s"
+                              ? { x: 0, y: 1 }
+                              : { x: 1, y: 0 };
+                        let minProjection = Number.POSITIVE_INFINITY;
+                        let maxProjection = Number.NEGATIVE_INFINITY;
+                        for (let oy = 0; oy < bridge.height; oy += 1) {
+                          for (let ox = 0; ox < bridge.width; ox += 1) {
+                            const projection = ox * axisVector.x + oy * axisVector.y;
+                            minProjection = Math.min(minProjection, projection);
+                            maxProjection = Math.max(maxProjection, projection);
                           }
                         }
-                      }
-                      const crossesBanks =
-                        nearSamples > 0 &&
-                        farSamples > 0 &&
-                        nearBank / nearSamples >= 0.2 &&
-                        farBank / farSamples >= 0.2 &&
-                        middleWater > 0;
+                        const span = Math.max(1, maxProjection - minProjection);
+                        let nearBank = 0;
+                        let farBank = 0;
+                        let middleWater = 0;
+                        let nearSamples = 0;
+                        let farSamples = 0;
+                        for (let oy = 0; oy < bridge.height; oy += 1) {
+                          for (let ox = 0; ox < bridge.width; ox += 1) {
+                            const projection = ox * axisVector.x + oy * axisVector.y;
+                            const cell = model.cells[(y + oy) * mapWidth + x + ox];
+                            if (projection <= minProjection + span * 0.18) {
+                              nearSamples += 1;
+                              if (!cell.water) nearBank += 1;
+                            } else if (projection >= maxProjection - span * 0.18) {
+                              farSamples += 1;
+                              if (!cell.water) farBank += 1;
+                            } else if (cell.water) {
+                              middleWater += 1;
+                            }
+                          }
+                        }
+                        return nearSamples > 0 &&
+                          farSamples > 0 &&
+                          nearBank / nearSamples >= 0.2 &&
+                          farBank / farSamples >= 0.2 &&
+                          middleWater > 0;
+                      });
                       if (!crossesBanks) continue;
                       bridgeDiagnostics.bankAligned += 1;
                       bridgeDiagnostics.placementAttempts += 1;
