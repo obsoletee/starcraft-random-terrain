@@ -1,4 +1,5 @@
 import { fractalNoise2D } from "./noise.js";
+import { buildRegionalRelief } from "./regions.js";
 
 export type Landform = "water" | "ground" | "raised" | "ridge";
 export type SurfaceStyle = "dry" | "lush" | "muddy";
@@ -91,6 +92,7 @@ export function generateNaturalTerrain(
   const size = width * height;
   const elevationField = new Array<number>(size);
   const moistureField = new Array<number>(size);
+  const regionalRelief = buildRegionalRelief(width, height, normalizedSeed);
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -129,11 +131,10 @@ export function generateNaturalTerrain(
       const ridged = 1 - Math.abs(ridgeNoise * 2 - 1);
 
       const index = y * width + x;
-      elevationField[index] =
-        continental * 0.43 +
-        regional * 0.25 +
-        detail * 0.10 +
-        ridged * 0.22;
+      const broadRelief = continental * 0.43 + regional * 0.25 + detail * 0.10 + ridged * 0.22;
+      // Seeded geographic structures shape the noise instead of relying on
+      // noise quantiles alone to decide where every major landform appears.
+      elevationField[index] = clamp01(broadRelief + regionalRelief[index]);
       moistureField[index] = fractalNoise2D(
         wx * 5.1 + 3.7, wy * 5.1 - 9.4,
         normalizedSeed ^ 0x27d4eb2f, 4, 0.52,
@@ -232,38 +233,37 @@ export function generateNaturalTerrain(
     const dx = link.b.x - link.a.x;
     const dy = link.b.y - link.a.y;
     const length = Math.hypot(dx, dy) || 1;
-    const controlX = (link.a.x + link.b.x) / 2 - (dy / length) * link.bend;
-    const controlY = (link.a.y + link.b.y) / 2 + (dx / length) * link.bend;
+    const normalX = -dy / length;
+    const normalY = dx / length;
+    // Layered bends and low-frequency displacement keep routes from reading
+    // as direct connections between district centers.
+    const phase = nextRandom() * Math.PI * 2;
+    const amplitude = Math.max(3.5, Math.min(width, height) * (0.035 + nextRandom() * 0.035));
     let previousX = link.a.x;
     let previousY = link.a.y;
-    for (let segment = 1; segment <= 16; segment += 1) {
-      const t = segment / 16;
-      const inverse = 1 - t;
-      const currentX = inverse * inverse * link.a.x +
-        2 * inverse * t * controlX + t * t * link.b.x;
-      const currentY = inverse * inverse * link.a.y +
-        2 * inverse * t * controlY + t * t * link.b.y;
+    const steps = Math.max(32, Math.ceil(length * 1.25));
+    for (let segment = 1; segment <= steps; segment += 1) {
+      const t = segment / steps;
+      const envelope = Math.sin(Math.PI * t);
+      const wander =
+        Math.sin(t * Math.PI * (1.35 + phase % 0.8) + phase) * 0.58 +
+        Math.sin(t * Math.PI * 3.1 + phase * 1.7) * 0.27 +
+        (routeNoise(t * 4.2 + phase, link.bend * 0.025 + 12.7, 0x7f4a7c15) - 0.5) * 0.65;
+      const offset = envelope * (link.bend * 0.32 + wander * amplitude);
+      const currentX = link.a.x + dx * t + normalX * offset;
+      const currentY = link.a.y + dy * t + normalY * offset;
       const minX = Math.max(0, Math.floor(Math.min(previousX, currentX) - routeRadius - 1));
       const maxX = Math.min(width - 1, Math.ceil(Math.max(previousX, currentX) + routeRadius + 1));
       const minY = Math.max(0, Math.floor(Math.min(previousY, currentY) - routeRadius - 1));
       const maxY = Math.min(height - 1, Math.ceil(Math.max(previousY, currentY) + routeRadius + 1));
-      for (let py = minY; py <= maxY; py += 1) {
-        for (let px = minX; px <= maxX; px += 1) {
-          const vx = currentX - previousX;
-          const vy = currentY - previousY;
-          const segmentLength = vx * vx + vy * vy;
-          const projection = segmentLength === 0 ? 0 : clamp01(
-            ((px - previousX) * vx + (py - previousY) * vy) / segmentLength,
-          );
-          const distance = Math.hypot(
-            px - (previousX + projection * vx),
-            py - (previousY + projection * vy),
-          );
-          if (distance <= routeRadius) routeMask[py * width + px] = 1;
-        }
+      for (let py = minY; py <= maxY; py += 1) for (let px = minX; px <= maxX; px += 1) {
+        const vx = currentX - previousX; const vy = currentY - previousY;
+        const segmentLength = vx * vx + vy * vy;
+        const projection = segmentLength === 0 ? 0 : clamp01(((px - previousX) * vx + (py - previousY) * vy) / segmentLength);
+        const distance = Math.hypot(px - (previousX + projection * vx), py - (previousY + projection * vy));
+        if (distance <= routeRadius) routeMask[py * width + px] = 1;
       }
-      previousX = currentX;
-      previousY = currentY;
+      previousX = currentX; previousY = currentY;
     }
   }
 
