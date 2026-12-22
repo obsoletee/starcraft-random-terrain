@@ -153,39 +153,119 @@ export function generateNaturalTerrain(
     rankByIndex[ranked[rank].index] = rank;
   }
 
-  // Establish a small number of broad, continuous ground routes before
-  // adding terrain detail. The routes are gently warped, not perfectly straight,
-  // and cross at a central junction so the map has an immediately readable
-  // primary travel network. A route is gameplay geometry, not surface styling.
-  // Primary lanes are measured in map-tile proportions, not visual line widths.
-  // At 128x128 they remain roughly 12-15 tiles wide, leaving room for groups
-  // of units and practical movement. Their bends are low-frequency and seeded.
+  // Build a seeded network of local landscape districts. The number of
+  // districts follows map area; it is deliberately unrelated to player count.
+  // A compact map gets a few connected local areas, while large maps gain more.
   const routeNoise = (x: number, y: number, salt: number): number =>
     fractalNoise2D(x, y, normalizedSeed ^ salt, 2, 0.58);
-  const routeYAt = (nx: number): number =>
-    0.5 + (routeNoise(nx * 1.8 + 41.3, 3.7, 0x51ed270b) - 0.5) *
-      0.30 * Math.sin(Math.PI * nx);
-  const routeXAt = (ny: number): number =>
-    0.5 + (routeNoise(8.9, ny * 1.7 - 19.1, 0x7f4a7c15) - 0.5) *
-      0.30 * Math.sin(Math.PI * ny);
-  const distanceToSegment = (
-    px: number, py: number,
-    ax: number, ay: number,
-    bx: number, by: number,
-  ): number => {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lengthSquared = dx * dx + dy * dy;
-    const t = lengthSquared === 0
-      ? 0
-      : clamp01(((px - ax) * dx + (py - ay) * dy) / lengthSquared);
-    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-  };
+  const nextRandom = (() => {
+    let state = normalizedSeed || 1;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+  })();
+  type District = { x: number; y: number };
+  type Link = { a: District; b: District; bend: number };
+  const columns = Math.max(1, Math.ceil(width / 48));
+  const rows = Math.max(1, Math.ceil(height / 48));
+  const districts: District[] = [];
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const cellWidth = width / columns;
+      const cellHeight = height / rows;
+      districts.push({
+        x: (column + 0.5) * cellWidth + (nextRandom() - 0.5) * cellWidth * 0.28,
+        y: (row + 0.5) * cellHeight + (nextRandom() - 0.5) * cellHeight * 0.28,
+      });
+    }
+  }
 
-  // Corridor width is kept in tile units so it does not balloon on large maps.
-  const compactMap = width * height < 96 * 96;
-  const primaryRouteHalfWidth = (6 / Math.max(width, height)) * 2;
-  const secondaryRouteHalfWidth = (3.5 / Math.max(width, height)) * 2;
+  // A minimum spanning network keeps districts connected without imposing a
+  // map-wide cross. A few seeded extra links create alternate natural routes.
+  const links: Link[] = [];
+  if (districts.length > 1) {
+    const connected = new Set<number>([0]);
+    while (connected.size < districts.length) {
+      let bestDistance = Number.POSITIVE_INFINITY;
+      let bestFrom = 0;
+      let bestTo = -1;
+      for (const from of connected) {
+        for (let to = 0; to < districts.length; to += 1) {
+          if (connected.has(to)) continue;
+          const distance = Math.hypot(
+            districts[from].x - districts[to].x,
+            districts[from].y - districts[to].y,
+          );
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            bestFrom = from;
+            bestTo = to;
+          }
+        }
+      }
+      if (bestTo >= 0) {
+        links.push({
+          a: districts[bestFrom],
+          b: districts[bestTo],
+          bend: (nextRandom() - 0.5) * Math.min(width, height) * 0.12,
+        });
+        connected.add(bestTo);
+      }
+    }
+    const extraLinks = Math.floor(districts.length / 5);
+    for (let extra = 0; extra < extraLinks; extra += 1) {
+      const from = Math.floor(nextRandom() * districts.length);
+      let to = Math.floor(nextRandom() * districts.length);
+      if (to === from) to = (to + 1) % districts.length;
+      links.push({
+        a: districts[from],
+        b: districts[to],
+        bend: (nextRandom() - 0.5) * Math.min(width, height) * 0.16,
+      });
+    }
+  }
+
+  const routeMask = new Uint8Array(size);
+  const routeRadius = Math.max(2.6, Math.min(4.2, Math.min(width, height) * 0.055));
+  for (const link of links) {
+    const dx = link.b.x - link.a.x;
+    const dy = link.b.y - link.a.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const controlX = (link.a.x + link.b.x) / 2 - (dy / length) * link.bend;
+    const controlY = (link.a.y + link.b.y) / 2 + (dx / length) * link.bend;
+    let previousX = link.a.x;
+    let previousY = link.a.y;
+    for (let segment = 1; segment <= 16; segment += 1) {
+      const t = segment / 16;
+      const inverse = 1 - t;
+      const currentX = inverse * inverse * link.a.x +
+        2 * inverse * t * controlX + t * t * link.b.x;
+      const currentY = inverse * inverse * link.a.y +
+        2 * inverse * t * controlY + t * t * link.b.y;
+      const minX = Math.max(0, Math.floor(Math.min(previousX, currentX) - routeRadius - 1));
+      const maxX = Math.min(width - 1, Math.ceil(Math.max(previousX, currentX) + routeRadius + 1));
+      const minY = Math.max(0, Math.floor(Math.min(previousY, currentY) - routeRadius - 1));
+      const maxY = Math.min(height - 1, Math.ceil(Math.max(previousY, currentY) + routeRadius + 1));
+      for (let py = minY; py <= maxY; py += 1) {
+        for (let px = minX; px <= maxX; px += 1) {
+          const vx = currentX - previousX;
+          const vy = currentY - previousY;
+          const segmentLength = vx * vx + vy * vy;
+          const projection = segmentLength === 0 ? 0 : clamp01(
+            ((px - previousX) * vx + (py - previousY) * vy) / segmentLength,
+          );
+          const distance = Math.hypot(
+            px - (previousX + projection * vx),
+            py - (previousY + projection * vy),
+          );
+          if (distance <= routeRadius) routeMask[py * width + px] = 1;
+        }
+      }
+      previousX = currentX;
+      previousY = currentY;
+    }
+  }
 
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
@@ -193,38 +273,7 @@ export function generateNaturalTerrain(
     const y = Math.floor(index / width);
     const nx = x / Math.max(1, width - 1);
     const ny = y / Math.max(1, height - 1);
-    const horizontalDistance = Math.abs(ny - routeYAt(nx));
-    const verticalDistance = Math.abs(nx - routeXAt(ny));
-    const horizontalWidth = primaryRouteHalfWidth +
-      (2 / Math.max(width, height)) * Math.sin(Math.PI * nx) ** 2;
-    const verticalWidth = primaryRouteHalfWidth +
-      (2 / Math.max(width, height)) * Math.sin(Math.PI * ny) ** 2;
-    // A 64x64 map is a single playable fragment, not a miniature version
-    // of the full cross-map highway network. Add the second axis only when
-    // the map has enough area to support multiple connected districts.
-    const onMainRoute = horizontalDistance <= horizontalWidth ||
-      (!compactMap && verticalDistance <= verticalWidth);
-    // A small central interchange gives players a readable decision point
-    // without adding a maze of secondary corridors.
-    const centralHub = Math.hypot(nx - 0.5, ny - 0.5) <= 0.09;
-    // Secondary connectors are also genuine movement corridors. At 128x128,
-    // their roughly 7-tile width is suitable for small/medium unit traffic;
-    // they are intentionally narrower than the primary lanes, not one-tile
-    // decorative lines.
-    const upperConnectorDistance = distanceToSegment(
-      nx, ny,
-      0.29, routeYAt(0.29),
-      routeXAt(0.29), 0.29,
-    );
-    const lowerConnectorDistance = distanceToSegment(
-      nx, ny,
-      0.71, routeYAt(0.71),
-      routeXAt(0.71), 0.71,
-    );
-    const onSecondaryRoute =
-      !compactMap &&
-      (upperConnectorDistance <= secondaryRouteHalfWidth ||
-        lowerConnectorDistance <= secondaryRouteHalfWidth);
+    const onMainRoute = routeMask[index] === 1;
 
     const rank = rankByIndex[index];
     const rankedLandform: Landform =
@@ -270,15 +319,14 @@ export function generateNaturalTerrain(
     // formed entirely from geography; raised areas remain naturally distributed.
     const landform: Landform = structuredWater
       ? "water"
-      : onMainRoute || centralHub || onSecondaryRoute
+      : onMainRoute
         ? "ground"
         : rankedLandform;
     const restrictedNoise = fractalNoise2D(
       nx * 10.5 + 27.1, ny * 10.5 - 14.3,
       normalizedSeed ^ 0x165667b1, 2, 0.56,
     );
-    const restricted = landform !== "water" && !onMainRoute && !centralHub &&
-      !onSecondaryRoute && restrictedNoise > 0.72;
+    const restricted = landform !== "water" && !onMainRoute && restrictedNoise > 0.72;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
@@ -286,7 +334,7 @@ export function generateNaturalTerrain(
       moisture,
       landform,
       surface: classifySurface(moisture),
-      route: onMainRoute || centralHub || onSecondaryRoute,
+      route: onMainRoute,
       restricted,
       water: landform === "water",
     };
