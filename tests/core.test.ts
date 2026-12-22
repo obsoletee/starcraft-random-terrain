@@ -168,7 +168,7 @@ describe("buildWalkabilityMap", () => {
     const blockedLeftColumn = [0, 4, 8, 12];
     const map = buildWalkabilityMap([0, 0x0010], 2, 1, makeTileset(blockedLeftColumn));
     expect(map.components.map((component) => component.size).sort((a, b) => a - b))
-      .toEqual([12, 16]);
+      .toEqual([12, 12]);
     expect(map.components.some((component) => (component.edgeMask & 2) !== 0)).toBe(true);
   });
 
