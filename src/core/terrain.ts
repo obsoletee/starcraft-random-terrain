@@ -145,13 +145,30 @@ export function generateNaturalTerrain(
   // adding terrain detail. The routes are gently warped, not perfectly straight,
   // and cross at a central junction so the map has an immediately readable
   // primary travel network. A route is gameplay geometry, not surface styling.
-  const routeHalfWidth = 0.038;
+  // Two primary lanes are deliberately broad enough for easy navigation,
+  // but taper near the map edges to avoid turning the whole map into a grid.
+  // Their bends are low-frequency and seed-dependent for natural variation.
   const routeNoise = (x: number, y: number, salt: number): number =>
     fractalNoise2D(x, y, normalizedSeed ^ salt, 2, 0.58);
   const routeYAt = (nx: number): number =>
-    0.5 + (routeNoise(nx * 2.1 + 41.3, 3.7, 0x51ed270b) - 0.5) * 0.22;
+    0.5 + (routeNoise(nx * 1.8 + 41.3, 3.7, 0x51ed270b) - 0.5) * 0.30;
   const routeXAt = (ny: number): number =>
-    0.5 + (routeNoise(8.9, ny * 2.0 - 19.1, 0x7f4a7c15) - 0.5) * 0.22;
+    0.5 + (routeNoise(8.9, ny * 1.7 - 19.1, 0x7f4a7c15) - 0.5) * 0.30;
+  const routeWidthAt = (position: number): number =>
+    0.024 + 0.010 * Math.sin(Math.PI * position) ** 2;
+  const distanceToSegment = (
+    px: number, py: number,
+    ax: number, ay: number,
+    bx: number, by: number,
+  ): number => {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared === 0
+      ? 0
+      : clamp01(((px - ax) * dx + (py - ay) * dy) / lengthSquared);
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  };
 
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
@@ -161,9 +178,26 @@ export function generateNaturalTerrain(
     const ny = y / Math.max(1, height - 1);
     const horizontalDistance = Math.abs(ny - routeYAt(nx));
     const verticalDistance = Math.abs(nx - routeXAt(ny));
+    const horizontalWidth = routeWidthAt(nx);
+    const verticalWidth = routeWidthAt(ny);
     const onMainRoute =
-      horizontalDistance <= routeHalfWidth ||
-      verticalDistance <= routeHalfWidth;
+      horizontalDistance <= horizontalWidth ||
+      verticalDistance <= verticalWidth;
+    // A small central interchange gives players a readable decision point
+    // without adding a maze of secondary corridors.
+    const centralHub = Math.hypot(nx - 0.5, ny - 0.5) <= 0.075;
+    // Two short diagonal connectors create optional local loops between the
+    // main lanes. They terminate on the primary routes rather than reaching
+    // every map edge, preserving a clear hierarchy of routes.
+    const upperConnectorDistance = distanceToSegment(
+      nx, ny, 0.29, 0.29, 0.43, 0.43,
+    );
+    const lowerConnectorDistance = distanceToSegment(
+      nx, ny, 0.57, 0.57, 0.71, 0.71,
+    );
+    const onSecondaryRoute =
+      upperConnectorDistance <= 0.012 ||
+      lowerConnectorDistance <= 0.012;
 
     const rank = rankByIndex[index];
     const rankedLandform: Landform =
@@ -174,7 +208,8 @@ export function generateNaturalTerrain(
           : rank >= raisedStart
             ? "raised"
             : "ground";
-    const landform: Landform = onMainRoute ? "ground" : rankedLandform;
+    const landform: Landform =
+      onMainRoute || centralHub || onSecondaryRoute ? "ground" : rankedLandform;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
