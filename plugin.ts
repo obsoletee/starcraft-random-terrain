@@ -189,6 +189,16 @@ function openGeneratorDialog(
               buildableByHeight.set(terrain.height, group);
             }
             const availableHeights = [...buildableByHeight.keys()].sort((a, b) => a - b);
+            const templeByHeight = new Map<number, typeof types[number]>();
+            const nonBuildableByHeight = new Map<number, typeof types[number]>();
+            for (const terrain of types) {
+              if (terrain.buildable) continue;
+              const group = nonBuildableByHeight.get(terrain.height);
+              if (!group) nonBuildableByHeight.set(terrain.height, terrain);
+              if (terrain.name.toLowerCase().includes("temple")) {
+                templeByHeight.set(terrain.height, terrain);
+              }
+            }
             // Mud is a deliberate road surface, not a random biome. It may be
             // non-buildable in the tileset, so resolve it separately from the
             // ordinary buildable terrain palette.
@@ -263,9 +273,13 @@ function openGeneratorDialog(
                         ? candidate
                         : best,
                     availableHeights[0]);
-                const terrain = cell.route
-                  ? mudByHeight.get(actualHeight) ?? chooseGroundTerrain(actualHeight, cell.surface)
-                  : chooseGroundTerrain(actualHeight, cell.surface);
+                const terrain = cell.temple
+                  ? templeByHeight.get(actualHeight) ??
+                    nonBuildableByHeight.get(actualHeight) ??
+                    chooseGroundTerrain(actualHeight, cell.surface)
+                  : cell.route
+                    ? mudByHeight.get(actualHeight) ?? chooseGroundTerrain(actualHeight, cell.surface)
+                    : chooseGroundTerrain(actualHeight, cell.surface);
                 if (terrain && tx.paintIsom(diamond, terrain.id)) {
                   counters.painted += 1;
                 } else {
@@ -352,6 +366,10 @@ function openGeneratorDialog(
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
               `Water layout: ${waterLayoutForSeed(model.seed)}`,
+              `Base plateau cells: ${model.cells.filter((cell) => cell.basePlateau).length}`,
+              `Temple / non-buildable edging cells: ${model.cells.filter((cell) => cell.temple).length}`,
+              `Temple terrain types available: ${templeByHeight.size}`,
+              `Non-buildable terrain heights available: ${nonBuildableByHeight.size}`,
               `ISOM diamonds: ${diamonds.length}`,
               `Painted: ${counters.painted}`,
               `Skipped: ${counters.skipped}`,
