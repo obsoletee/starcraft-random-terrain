@@ -170,10 +170,6 @@ export function generateNaturalTerrain(
   const routeXAt = (ny: number): number =>
     0.5 + (routeNoise(8.9, ny * 1.7 - 19.1, 0x7f4a7c15) - 0.5) *
       0.30 * Math.sin(Math.PI * ny);
-  // These are half-widths. On a 128-tile map, primary lanes are about
-  // 12-15 tiles across, not narrow decorative trails.
-  const routeHalfWidthAt = (position: number): number =>
-    0.045 + 0.012 * Math.sin(Math.PI * position) ** 2;
   const distanceToSegment = (
     px: number, py: number,
     ax: number, ay: number,
