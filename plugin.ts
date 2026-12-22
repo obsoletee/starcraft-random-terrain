@@ -1,6 +1,6 @@
 import type { PluginApi } from "@scm-js/plugin-api";
 import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
-import { buildWalkabilityMap } from "./src/core/walkability.js";
+import { analyzeNarrowPassages, buildWalkabilityMap } from "./src/core/walkability.js";
 
 const LANDFORM_COLOURS: Record<string, string> = {
   water: "#285f86",
@@ -259,6 +259,11 @@ function openGeneratorDialog(
                   loadedTileset.tileset,
                 )
               : null;
+            const passageAnalysis = walkability ? analyzeNarrowPassages(walkability, 2) : null;
+            const narrowestPassage = passageAnalysis?.narrowPassages.reduce(
+              (narrowest, passage) => Math.min(narrowest, passage.estimatedWidth),
+              Number.POSITIVE_INFINITY,
+            ) ?? null;
             const largestWalkableRegion = walkability?.components.reduce(
               (largest, component) => Math.max(largest, component.size),
               0,
@@ -284,6 +289,18 @@ function openGeneratorDialog(
                 : "",
               walkability
                 ? `Invalid MTXM tiles: ${walkability.invalidTileCount}`
+                : "",
+              passageAnalysis
+                ? `Narrow passage clusters: ${passageAnalysis.narrowPassages.length}`
+                : "",
+              passageAnalysis
+                ? `Minitiles in narrow areas (clearance ≤ 2): ${passageAnalysis.narrowMinitileCount}`
+                : "",
+              narrowestPassage !== null && Number.isFinite(narrowestPassage)
+                ? `Estimated narrowest width: ${narrowestPassage} minitile(s)`
+                : "",
+              passageAnalysis
+                ? "Width is a geometric estimate, not a unit collision guarantee."
                 : "",
               "",
               "Terrain mapping:",
