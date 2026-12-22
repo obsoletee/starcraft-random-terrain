@@ -349,7 +349,7 @@ function openGeneratorDialog(
             // simply a different flat terrain pair at each footprint cell.
             const cv5MismatchCounts = new Map<string, number>();
             const cv5MismatchByBridge = new Map<number, number>();
-            const scenarioBeforeBridges = api.document.scenario();
+            let safeFlatGroundFallbacks = 0;
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
@@ -390,6 +390,13 @@ function openGeneratorDialog(
               )
               .sort((a, b) => b.width * b.height - a.width * a.height);
             if (bridgeCandidates.length > 0) {
+              // Read the post-ramp terrain. A bridge may be safely recovered
+              // from a CV5 rejection only when every rejected cell is a flat,
+              // buildable terrain pair at the same elevation as the required
+              // pair. Cliff/shore/doodad mismatches remain hard rejections.
+              const scenarioBeforeBridges = api.document.scenario();
+              const flatTerrainForGroup = (group: number) =>
+                types.find((terrain) => terrain.group === group || terrain.group + 1 === group);
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= bridgeLimit) break;
@@ -468,6 +475,7 @@ function openGeneratorDialog(
                           bridge.id,
                           (cv5MismatchByBridge.get(bridge.id) ?? 0) + 1,
                         );
+                        let flatGroundOnlyMismatch = Boolean(verdict && scenarioBeforeBridges);
                         if (verdict && scenarioBeforeBridges) {
                           for (const badIndex of verdict.bad) {
                             const ox = badIndex % bridge.width;
@@ -476,9 +484,33 @@ function openGeneratorDialog(
                             const tileId = scenarioBeforeBridges.tiles[
                               (y + oy) * scenarioBeforeBridges.width + x + ox
                             ];
-                            const actualGroup = api.terrain.tileInfo(tileId)?.group ?? -1;
+                            const actualInfo = api.terrain.tileInfo(tileId);
+                            const actualGroup = actualInfo?.group ?? -1;
+                            const requiredTerrain = flatTerrainForGroup(requiredGroup);
+                            const actualTerrain = flatTerrainForGroup(actualGroup);
+                            const safeFlatPairMismatch =
+                              requiredGroup !== 0 &&
+                              Boolean(requiredTerrain && actualTerrain) &&
+                              actualInfo?.kind === "terrain" &&
+                              actualInfo.buildable &&
+                              requiredTerrain!.buildable &&
+                              requiredTerrain!.height === actualInfo.height &&
+                              requiredTerrain!.height === 0;
+                            if (!safeFlatPairMismatch) flatGroundOnlyMismatch = false;
                             const key = `bridge#${bridge.id} expected#${requiredGroup} actual#${actualGroup}`;
                             cv5MismatchCounts.set(key, (cv5MismatchCounts.get(key) ?? 0) + 1);
+                          }
+                        }
+                        // The bridge's own MTXM tiles replace the flat ground
+                        // beneath its footprint. Permit the fallback only for
+                        // same-height, buildable flat-pair differences; never
+                        // bypass cliff, shore, water-edge or doodad requirements.
+                        if (flatGroundOnlyMismatch) {
+                          const fallbackIndex = tx.placeDoodad(bridge.id, x, y);
+                          if (fallbackIndex >= 0) {
+                            safeFlatGroundFallbacks += 1;
+                            bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                            continue;
                           }
                         }
                         continue;
@@ -573,6 +605,7 @@ function openGeneratorDialog(
               `Exact CV5 placement checks rejected: ${bridgeDiagnostics.placementRejected}`,
               `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
               `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
+              `Safe flat-ground CV5 fallbacks placed: ${safeFlatGroundFallbacks}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
               ...[...cv5MismatchCounts.entries()]
