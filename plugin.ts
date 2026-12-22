@@ -398,6 +398,7 @@ function openGeneratorDialog(
                 types.find((terrain) =>
                   api.terrain.flatGroupOf(terrain.id) === (group & ~1),
                 );
+              const scenarioBeforeBridges = api.document.scenario();
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= bridgeLimit) break;
