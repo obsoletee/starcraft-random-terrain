@@ -369,6 +369,7 @@ function openGeneratorDialog(
               .filter((doodad) => doodad.ramp)
               .sort((a, b) => a.width * a.height - b.width * b.height);
             const rampPlacements: Array<{ base: number; doodad: number; x: number; y: number }> = [];
+            const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
             const baseCenters = [
               [0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78],
             ] as const;
@@ -398,6 +399,47 @@ function openGeneratorDialog(
               });
             }
 
+            // Bridges are only considered where the abstract model marks a
+            // route crossing water and where the doodad's own required CV5
+            // ground pattern accepts the exact painted terrain.
+            const bridgeCandidates = strategicDoodads
+              .filter((doodad) => doodad.category.toLowerCase().includes("bridge"))
+              .sort((a, b) => b.width * b.height - a.width * a.height);
+            if (bridgeCandidates.length > 0) {
+              api.document.edit("Place bridges at route crossings", (tx) => {
+                for (const bridge of bridgeCandidates) {
+                  if (bridgePlacements.length >= 3) break;
+                  const step = 2;
+                  for (let y = 0; y <= MAP_HEIGHT - bridge.height && bridgePlacements.length < 3; y += step) {
+                    for (let x = 0; x <= MAP_WIDTH - bridge.width && bridgePlacements.length < 3; x += step) {
+                      let waterCells = 0;
+                      let routeWater = false;
+                      for (let oy = 0; oy < bridge.height; oy += 1) {
+                        for (let ox = 0; ox < bridge.width; ox += 1) {
+                          const cell = model.cells[(y + oy) * MAP_WIDTH + (x + ox)];
+                          if (cell.water) waterCells += 1;
+                          if (cell.water && cell.route) routeWater = true;
+                        }
+                      }
+                      const footprint = bridge.width * bridge.height;
+                      if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
+                      const horizontal = bridge.width >= bridge.height;
+                      const crossesBanks = horizontal
+                        ? model.cells[(y + Math.floor(bridge.height / 2)) * MAP_WIDTH + x]?.water === false &&
+                          model.cells[(y + Math.floor(bridge.height / 2)) * MAP_WIDTH + x + bridge.width - 1]?.water === false
+                        : model.cells[y * MAP_WIDTH + x + Math.floor(bridge.width / 2)]?.water === false &&
+                          model.cells[(y + bridge.height - 1) * MAP_WIDTH + x + Math.floor(bridge.width / 2)]?.water === false;
+                      if (!crossesBanks) continue;
+                      const verdict = api.query.doodadPlacement(bridge.id, x, y);
+                      if (!verdict?.ok) continue;
+                      const index = tx.placeDoodad(bridge.id, x, y);
+                      if (index >= 0) bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                    }
+                  }
+                }
+              });
+            }
+
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
@@ -409,6 +451,10 @@ function openGeneratorDialog(
               `Ramp doodads placed at base plateaus: ${rampPlacements.length}`,
               ...rampPlacements.map((placement) =>
                 `  Base ${placement.base}: doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
+              ),
+              `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
+              ...bridgePlacements.map((placement) =>
+                `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), water cells: ${placement.waterCells}`,
               ),
               `ISOM diamonds: ${diamonds.length}`,
               `Painted: ${counters.painted}`,
