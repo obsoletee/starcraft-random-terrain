@@ -1,5 +1,6 @@
 import type { PluginApi } from "@scm-js/plugin-api";
 import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
+import { buildWalkabilityMap } from "./src/core/walkability.js";
 
 const LANDFORM_COLOURS: Record<string, string> = {
   water: "#285f86",
@@ -248,6 +249,20 @@ function openGeneratorDialog(
             });
 
             const report = await api.terrain.checkIsom();
+            const liveScenario = api.document.scenario();
+            const loadedTileset = api.tileset.raw();
+            const walkability = liveScenario && loadedTileset
+              ? buildWalkabilityMap(
+                  liveScenario.tiles,
+                  liveScenario.width,
+                  liveScenario.height,
+                  loadedTileset.tileset,
+                )
+              : null;
+            const largestWalkableRegion = walkability?.components.reduce(
+              (largest, component) => Math.max(largest, component.size),
+              0,
+            ) ?? 0;
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
@@ -256,6 +271,20 @@ function openGeneratorDialog(
               `Skipped: ${counters.skipped}`,
               `ISOM mismatches: ${report?.mismatched ?? "not available"}`,
               `ISOM stale: ${report?.stale ?? "not available"}`,
+              "",
+              "MINITILE WALKABILITY (actual MTXM + VF4)",
+              walkability
+                ? `Walkable minitiles: ${walkability.walkableCount} / ${walkability.cells.length}`
+                : "Walkability data: not available",
+              walkability
+                ? `Connected regions: ${walkability.components.length}`
+                : "",
+              walkability
+                ? `Largest region: ${largestWalkableRegion} minitiles`
+                : "",
+              walkability
+                ? `Invalid MTXM tiles: ${walkability.invalidTileCount}`
+                : "",
               "",
               "Terrain mapping:",
               "Gameplay geometry: water / ground / raised / ridge",
