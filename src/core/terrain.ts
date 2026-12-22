@@ -166,6 +166,7 @@ export function generateNaturalTerrain(
       return state / 4294967296;
     };
   })();
+  const routeRadius = Math.max(2.6, Math.min(4.2, Math.min(width, height) * 0.055));
   type District = { x: number; y: number };
   type Link = { a: District; b: District; bend: number; radius: number };
   // Seeded Poisson-like placement avoids the visible rows and columns created
@@ -250,7 +251,6 @@ export function generateNaturalTerrain(
   }
 
   const routeMask = new Uint8Array(size);
-  const routeRadius = Math.max(2.6, Math.min(4.2, Math.min(width, height) * 0.055));
   for (const link of links) {
     const linkRadius = link.radius;
     const dx = link.b.x - link.a.x;
