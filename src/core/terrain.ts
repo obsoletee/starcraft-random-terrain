@@ -196,9 +196,9 @@ export function generateNaturalTerrain(
     const horizontalDistance = Math.abs(ny - routeYAt(nx));
     const verticalDistance = Math.abs(nx - routeXAt(ny));
     const horizontalWidth = primaryRouteHalfWidth +
-      0.012 * Math.max(0.5, mapScale) * Math.sin(Math.PI * nx) ** 2;
+      (2 / Math.max(width, height)) * Math.sin(Math.PI * nx) ** 2;
     const verticalWidth = primaryRouteHalfWidth +
-      0.012 * Math.max(0.5, mapScale) * Math.sin(Math.PI * ny) ** 2;
+      (2 / Math.max(width, height)) * Math.sin(Math.PI * ny) ** 2;
     // A 64x64 map is a single playable fragment, not a miniature version
     // of the full cross-map highway network. Add the second axis only when
     // the map has enough area to support multiple connected districts.
@@ -274,7 +274,7 @@ export function generateNaturalTerrain(
         ? "ground"
         : rankedLandform;
     const restrictedNoise = fractalNoise2D(
-      wx * 10.5 + 27.1, wy * 10.5 - 14.3,
+      nx * 10.5 + 27.1, ny * 10.5 - 14.3,
       normalizedSeed ^ 0x165667b1, 2, 0.56,
     );
     const restricted = !structuredWater && !onMainRoute && !centralHub &&
