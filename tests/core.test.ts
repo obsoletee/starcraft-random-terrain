@@ -89,7 +89,7 @@ describe("generateNaturalTerrain", () => {
     const routeIndices = model.cells.flatMap((cell, index) => cell.route ? [index] : []);
     expect(routeIndices.length).toBeGreaterThan(width * 8);
     expect(routeIndices.length).toBeLessThan(width * height * 0.35);
-    expect(model.cells.every((cell) => !cell.route || cell.landform === "ground")).toBe(true);
+    expect(model.cells.filter((cell) => cell.route && cell.water).length).toBeGreaterThan(0);
 
     const visited = new Uint8Array(width * height);
     const queue = new Int32Array(width * height);
