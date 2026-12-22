@@ -133,6 +133,23 @@ describe("generateNaturalTerrain", () => {
     expect(groundCount).toBeGreaterThan(width * height * 0.08);
   });
 
+  it("keeps compact maps focused on one local terrain district", () => {
+    const width = 64;
+    const height = 64;
+    const model = generateNaturalTerrain(width, height, 20261222);
+    const plateaus = model.cells.filter((cell) => cell.basePlateau);
+    const temple = model.cells.filter((cell) => cell.temple);
+    expect(plateaus.length).toBeGreaterThan(35);
+    expect(plateaus.length).toBeLessThan(120);
+    expect(temple.length).toBeGreaterThan(20);
+    // A compact map should not inherit four corner bases from the 128x128 layout.
+    const plateauColumns = new Set(
+      plateaus.map((cell) => model.cells.indexOf(cell) % width),
+    );
+    expect(Math.max(...plateauColumns)).toBeGreaterThan(width * 0.6);
+    expect(Math.min(...plateauColumns)).toBeGreaterThan(width * 0.5);
+  });
+
   it("creates four broad raised buildable base plateaus with non-buildable temple edging", () => {
     const width = 128;
     const height = 128;
