@@ -277,7 +277,7 @@ export function generateNaturalTerrain(
       nx * 10.5 + 27.1, ny * 10.5 - 14.3,
       normalizedSeed ^ 0x165667b1, 2, 0.56,
     );
-    const restricted = !structuredWater && !onMainRoute && !centralHub &&
+    const restricted = landform !== "water" && !onMainRoute && !centralHub &&
       !onSecondaryRoute && restrictedNoise > 0.72;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
