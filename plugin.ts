@@ -209,14 +209,9 @@ function openGeneratorDialog(
                 restrictedByHeight.set(terrain.height, terrain);
               }
             }
-            // Mud is a road surface only when it preserves buildability.
-            // Surface styling must not silently change construction rules.
-            const mudByHeight = new Map<number, typeof types[number]>();
-            for (const terrain of types) {
-              if (terrain.buildable && terrain.name.toLowerCase().includes("mud")) {
-                mudByHeight.set(terrain.height, terrain);
-              }
-            }
+            // Keep all routes on ordinary buildable ground. Mud is not used
+            // as a blanket route paint: large connected Mud areas obscure the
+            // geography and can create misleading strategic dead zones.
             const heightForLandform = {
               ground: 0,
               raised: 1,
@@ -285,9 +280,7 @@ function openGeneratorDialog(
                 const terrain = cell.restricted
                   ? restrictedByHeight.get(actualHeight) ??
                     chooseGroundTerrain(actualHeight, cell.surface)
-                  : cell.route
-                    ? mudByHeight.get(actualHeight) ?? chooseGroundTerrain(actualHeight, cell.surface)
-                    : chooseGroundTerrain(actualHeight, cell.surface);
+                  : chooseGroundTerrain(actualHeight, cell.surface);
                 if (terrain && tx.paintIsom(diamond, terrain.id)) {
                   counters.painted += 1;
                 } else {
@@ -354,14 +347,17 @@ function openGeneratorDialog(
             // Bridges are only considered where the abstract model marks a
             // route crossing water and where the doodad's own required CV5
             // ground pattern accepts the exact painted terrain.
-            const bridgeCandidates = strategicDoodads
-              .filter((doodad) => doodad.category.toLowerCase().includes("bridge"))
+            const bridgeCandidates = doodadInventory
+              .filter((doodad) =>
+                doodad.category.toLowerCase().includes("bridge") ||
+                doodad.name.toLowerCase().includes("bridge"),
+              )
               .sort((a, b) => b.width * b.height - a.width * a.height);
             if (bridgeCandidates.length > 0) {
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= bridgeLimit) break;
-                  const step = 2;
+                  const step = 1;
                   for (let y = 0; y <= mapHeight - bridge.height && bridgePlacements.length < bridgeLimit; y += step) {
                     for (let x = 0; x <= mapWidth - bridge.width && bridgePlacements.length < bridgeLimit; x += step) {
                       let waterCells = 0;
