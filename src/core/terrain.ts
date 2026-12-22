@@ -1,7 +1,7 @@
 import { fractalNoise2D } from "./noise.js";
 
 export type Landform = "water" | "ground" | "raised" | "ridge";
-export type SurfaceStyle = "dry" | "lush" | "muddy";
+export type SurfaceStyle = "dry" | "lush" | "muddy" | "temple";
 
 export interface TerrainCell {
   elevation: number;
@@ -10,6 +10,10 @@ export interface TerrainCell {
   surface: SurfaceStyle;
   /** True for intentionally carved travel corridors, including the main road. */
   route: boolean;
+  /** A broad, flat, buildable area intended for a base. */
+  basePlateau: boolean;
+  /** Non-buildable raised edging intended for defensive terrain shaping. */
+  temple: boolean;
   water: boolean;
 }
 
@@ -258,19 +262,43 @@ export function generateNaturalTerrain(
       const landRadius = 0.19 + (coastNoise - 0.5) * 0.075;
       structuredWater = nearestIsland > landRadius;
     }
+    // Four broad base plateaus are placed before cosmetic terrain.
+    // Their access lanes connect to the central travel network, so raised
+    // bases are not stranded on top of inaccessible mesas.
+    const baseCenters = [
+      [0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78],
+    ] as const;
+    let baseDistance = Number.POSITIVE_INFINITY;
+    let nearestBase: readonly [number, number] = baseCenters[0];
+    for (const center of baseCenters) {
+      const distance = Math.hypot(nx - center[0], ny - center[1]);
+      if (distance < baseDistance) {
+        baseDistance = distance;
+        nearestBase = center;
+      }
+    }
+    const basePlateau = baseDistance <= 0.047;
+    const temple = baseDistance > 0.047 && baseDistance <= 0.067;
+    const baseApproach = baseDistance > 0.047 &&
+      distanceToSegment(nx, ny, nearestBase[0], nearestBase[1], 0.5, 0.5) <= 0.018;
+
     const landform: Landform = structuredWater
       ? "water"
-      : onMainRoute || centralHub || onSecondaryRoute
-        ? "ground"
-        : rankedLandform;
+      : basePlateau
+        ? "raised"
+        : onMainRoute || centralHub || onSecondaryRoute || baseApproach
+          ? "ground"
+          : rankedLandform;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
       elevation,
       moisture,
       landform,
-      surface: classifySurface(moisture),
-      route: onMainRoute || centralHub || onSecondaryRoute,
+      surface: temple && !structuredWater ? "temple" : classifySurface(moisture),
+      route: onMainRoute || centralHub || onSecondaryRoute || baseApproach,
+      basePlateau: basePlateau && !structuredWater,
+      temple: temple && !structuredWater,
       water: landform === "water",
     };
   }
