@@ -133,6 +133,19 @@ describe("generateNaturalTerrain", () => {
     expect(groundCount).toBeGreaterThan(width * height * 0.08);
   });
 
+  it("creates four broad raised buildable base plateaus with non-buildable temple edging", () => {
+    const width = 128;
+    const height = 128;
+    const model = generateNaturalTerrain(width, height, 20261222);
+    const plateaus = model.cells.filter((cell) => cell.basePlateau);
+    const temple = model.cells.filter((cell) => cell.temple);
+    expect(plateaus.length).toBeGreaterThan(350);
+    expect(temple.length).toBeGreaterThan(200);
+    expect(plateaus.every((cell) => cell.landform === "raised")).toBe(true);
+    expect(plateaus.every((cell) => !cell.temple && !cell.water)).toBe(true);
+    expect(temple.every((cell) => cell.surface === "temple" && !cell.water)).toBe(true);
+  });
+
   it("marks gameplay corridors independently from surface styling", () => {
     const model = generateNaturalTerrain(128, 128, 20261221);
     const routes = model.cells.filter((cell) => cell.route);
