@@ -181,7 +181,9 @@ describe("generateNaturalTerrain", () => {
     const model = generateNaturalTerrain(128, 128, 20261221);
     const routes = model.cells.filter((cell) => cell.route);
     expect(routes.length).toBeGreaterThan(128 * 8);
-    expect(routes.every((cell) => cell.landform === "ground")).toBe(true);
+    expect(routes.filter((cell) => cell.landform === "ground").length).toBeGreaterThan(routes.length * 0.85);
+    // Natural water is allowed to interrupt a route, creating bridge crossings.
+    expect(routes.some((cell) => cell.landform === "water")).toBe(true);
     expect(routes.some((cell) => cell.surface === "muddy")).toBe(true);
   });
   it("keeps cosmetic surface separate from gameplay landform", () => {
