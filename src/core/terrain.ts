@@ -401,16 +401,18 @@ export function generateNaturalTerrain(
     const tangentY = (link.b.y - link.a.y) / tangentLength;
     const normalX = -tangentY;
     const normalY = tangentX;
-    const halfDeckSpan = Math.max(6, Math.min(8, routeRadius * 1.8));
+    // The stream runs across the road. Its narrow dimension follows the
+    // road axis (the bridge span); its longer dimension follows the stream.
     const halfChannelWidth = Math.max(2.2, Math.min(3.2, routeRadius * 0.72));
-    const bounds = Math.ceil(halfDeckSpan + halfChannelWidth + 1);
+    const halfStreamLength = Math.max(4.0, Math.min(4.8, routeRadius * 1.12));
+    const bounds = Math.ceil(halfStreamLength + halfChannelWidth + 1);
     for (let py = Math.max(0, centerY - bounds); py <= Math.min(height - 1, centerY + bounds); py += 1) {
       for (let px = Math.max(0, centerX - bounds); px <= Math.min(width - 1, centerX + bounds); px += 1) {
         const dx = px - centerX;
         const dy = py - centerY;
         const alongRoute = dx * tangentX + dy * tangentY;
         const acrossRoute = dx * normalX + dy * normalY;
-        if ((alongRoute / halfDeckSpan) ** 2 + (acrossRoute / halfChannelWidth) ** 2 <= 1) {
+        if ((alongRoute / halfChannelWidth) ** 2 + (acrossRoute / halfStreamLength) ** 2 <= 1) {
           bridgeWaterMask[py * width + px] = 1;
         }
       }
