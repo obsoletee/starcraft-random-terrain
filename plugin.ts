@@ -43,8 +43,8 @@ function openGeneratorDialog(
 ): void {
   const w = api.ui.widgets;
   const seedInput = w.number({ value: undefined, min: 0, max: 4294967295 });
-  // Keep the field visually empty while using a reproducible random seed
-  // until the user explicitly enters their own value.
+  // An empty field still means a fresh random seed; the button makes that
+  // seed explicit by writing it into the field.
   let generatedSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
   const currentSeed = (): number => {
     const entered = String(seedInput.value ?? "").trim();
@@ -54,6 +54,13 @@ function openGeneratorDialog(
       ? Math.max(0, Math.min(0xffffffff, Math.floor(parsed))) >>> 0
       : generatedSeed;
   };
+  const randomSeedButton = w.button("Random seed", {
+    onClick: () => {
+      generatedSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
+      seedInput.value = String(generatedSeed);
+      refreshPreview();
+    },
+  });
   const widthInput = w.number({ value: 128, min: 32, max: 256 });
   const heightInput = w.number({ value: 128, min: 32, max: 256 });
   let mapWidth = 128;
@@ -129,8 +136,11 @@ function openGeneratorDialog(
       body.append(
         w.group(
           "Generation",
+          w.row(
+            w.column(w.hint("Seed"), seedInput),
+            randomSeedButton,
+          ),
           w.form([
-            { label: "Seed", field: seedInput },
             { label: "Width (32–256)", field: widthInput },
             { label: "Height (32–256)", field: heightInput },
           ]),
@@ -166,12 +176,12 @@ function openGeneratorDialog(
             const model = generateNaturalTerrain(
               mapWidth,
               mapHeight,
-              Number(seedInput.value),
+              currentSeed(),
               {
                 waterRatio: 0.07,
                 ridgeRatio: 0.13,
                 raisedRatio: 0.30,
-                waterLayout: waterLayoutForSeed(Number(seedInput.value)),
+                waterLayout: waterLayoutForSeed(currentSeed()),
               },
             );
 
