@@ -143,7 +143,12 @@ function openGeneratorDialog(
               MAP_WIDTH,
               MAP_HEIGHT,
               Number(seedInput.value),
-              { waterRatio: 0.07, ridgeRatio: 0.13, raisedRatio: 0.30 },
+              {
+                waterRatio: 0.07,
+                ridgeRatio: 0.13,
+                raisedRatio: 0.30,
+                waterLayout: waterLayoutForSeed(Number(seedInput.value)),
+              },
             );
 
             // Always create a new document. Never paint the user's active map.
@@ -346,6 +351,7 @@ function openGeneratorDialog(
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
+              `Water layout: ${waterLayoutForSeed(model.seed)}`,
               `ISOM diamonds: ${diamonds.length}`,
               `Painted: ${counters.painted}`,
               `Skipped: ${counters.skipped}`,
