@@ -278,7 +278,8 @@ export function generateNaturalTerrain(
       }
     }
     const basePlateau = baseDistance <= 0.047;
-    const temple = baseDistance > 0.047 && baseDistance <= 0.067;
+    const temple = baseDistance > 0.047 && baseDistance <= 0.067 &&
+      !structuredWater && rankedLandform !== "water";
     const baseApproach = baseDistance > 0.047 &&
       distanceToSegment(nx, ny, nearestBase[0], nearestBase[1], 0.5, 0.5) <= 0.018;
 
@@ -295,10 +296,10 @@ export function generateNaturalTerrain(
       elevation,
       moisture,
       landform,
-      surface: temple && !structuredWater ? "temple" : classifySurface(moisture),
+      surface: temple ? "temple" : classifySurface(moisture),
       route: onMainRoute || centralHub || onSecondaryRoute || baseApproach,
       basePlateau: basePlateau && !structuredWater,
-      temple: temple && !structuredWater,
+      temple,
       water: landform === "water",
     };
   }
