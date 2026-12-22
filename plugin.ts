@@ -349,7 +349,8 @@ function openGeneratorDialog(
             // simply a different flat terrain pair at each footprint cell.
             const cv5MismatchCounts = new Map<string, number>();
             const cv5MismatchByBridge = new Map<number, number>();
-            let safeFlatGroundFallbacks = 0;
+            let isomBridgeRepairs = 0;
+            let isomBridgeRepairFailures = 0;
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
@@ -390,13 +391,13 @@ function openGeneratorDialog(
               )
               .sort((a, b) => b.width * b.height - a.width * a.height);
             if (bridgeCandidates.length > 0) {
-              // Read the post-ramp terrain. A bridge may be safely recovered
-              // from a CV5 rejection only when every rejected cell is a flat,
-              // buildable terrain pair at the same elevation as the required
-              // pair. Cliff/shore/doodad mismatches remain hard rejections.
-              const scenarioBeforeBridges = api.document.scenario();
-              const flatTerrainForGroup = (group: number) =>
-                types.find((terrain) => terrain.group === group || terrain.group + 1 === group);
+              // Resolve required CV5 groups to their paintable flat ISOM
+              // terrain pair. The even group is the pair's terrain id; the
+              // odd group is its opposite half.
+              const terrainForRequiredGroup = (group: number) =>
+                types.find((terrain) =>
+                  api.terrain.flatGroupOf(terrain.id) === (group & ~1),
+                );
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= bridgeLimit) break;
@@ -475,7 +476,53 @@ function openGeneratorDialog(
                           bridge.id,
                           (cv5MismatchByBridge.get(bridge.id) ?? 0) + 1,
                         );
-                        let flatGroundOnlyMismatch = Boolean(verdict && scenarioBeforeBridges);
+                        // A bridge's required[] describes the flat terrain
+                        // pair beneath each cell. At shores, MTXM may show an
+                        // edge tile even though ISOM still owns the underlying
+                        // terrain. Repaint only the exact required ISOM
+                        // diamonds, then ask scmJS to run its normal CV5 check
+                        // again. No doodad is placed unless that check passes.
+                        let repairable = verdict.bad.length > 0;
+                        const repairs = new Map<string, { diamond: ReturnType<typeof api.terrain.diamondAt>; terrainId: number }>();
+                        for (const badIndex of verdict.bad) {
+                          const ox = badIndex % bridge.width;
+                          const oy = Math.floor(badIndex / bridge.width);
+                          const requiredGroup = bridge.required[badIndex] ?? 0;
+                          if (requiredGroup === 0) continue;
+                          const requiredTerrain = terrainForRequiredGroup(requiredGroup);
+                          if (!requiredTerrain || !requiredTerrain.buildable || requiredTerrain.height !== 0) {
+                            repairable = false;
+                            break;
+                          }
+                          const px = (x + ox) * 32 + 16;
+                          const py = (y + oy) * 32 + 16;
+                          const diamond = api.terrain.diamondAt(px, py);
+                          const key = `${diamond.x},${diamond.y}`;
+                          const existing = repairs.get(key);
+                          if (existing && existing.terrainId !== requiredTerrain.id) {
+                            repairable = false;
+                            break;
+                          }
+                          repairs.set(key, { diamond, terrainId: requiredTerrain.id });
+                        }
+                        if (repairable && repairs.size > 0) {
+                          let paintedRepairs = 0;
+                          for (const repair of repairs.values()) {
+                            if (tx.paintIsom(repair.diamond, repair.terrainId)) paintedRepairs += 1;
+                          }
+                          if (paintedRepairs === repairs.size) {
+                            const repairedVerdict = api.query.doodadPlacement(bridge.id, x, y);
+                            if (repairedVerdict?.ok) {
+                              const repairedIndex = tx.placeDoodad(bridge.id, x, y);
+                              if (repairedIndex >= 0) {
+                                isomBridgeRepairs += 1;
+                                bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                                continue;
+                              }
+                            }
+                          }
+                          isomBridgeRepairFailures += 1;
+                        }
                         if (verdict && scenarioBeforeBridges) {
                           for (const badIndex of verdict.bad) {
                             const ox = badIndex % bridge.width;
@@ -484,33 +531,9 @@ function openGeneratorDialog(
                             const tileId = scenarioBeforeBridges.tiles[
                               (y + oy) * scenarioBeforeBridges.width + x + ox
                             ];
-                            const actualInfo = api.terrain.tileInfo(tileId);
-                            const actualGroup = actualInfo?.group ?? -1;
-                            const requiredTerrain = flatTerrainForGroup(requiredGroup);
-                            const actualTerrain = flatTerrainForGroup(actualGroup);
-                            const safeFlatPairMismatch =
-                              requiredGroup !== 0 &&
-                              Boolean(requiredTerrain && actualTerrain) &&
-                              actualInfo?.kind === "terrain" &&
-                              actualInfo.buildable &&
-                              requiredTerrain!.buildable &&
-                              requiredTerrain!.height === actualInfo.height &&
-                              requiredTerrain!.height === 0;
-                            if (!safeFlatPairMismatch) flatGroundOnlyMismatch = false;
+                            const actualGroup = api.terrain.tileInfo(tileId)?.group ?? -1;
                             const key = `bridge#${bridge.id} expected#${requiredGroup} actual#${actualGroup}`;
                             cv5MismatchCounts.set(key, (cv5MismatchCounts.get(key) ?? 0) + 1);
-                          }
-                        }
-                        // The bridge's own MTXM tiles replace the flat ground
-                        // beneath its footprint. Permit the fallback only for
-                        // same-height, buildable flat-pair differences; never
-                        // bypass cliff, shore, water-edge or doodad requirements.
-                        if (flatGroundOnlyMismatch) {
-                          const fallbackIndex = tx.placeDoodad(bridge.id, x, y);
-                          if (fallbackIndex >= 0) {
-                            safeFlatGroundFallbacks += 1;
-                            bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
-                            continue;
                           }
                         }
                         continue;
@@ -605,7 +628,8 @@ function openGeneratorDialog(
               `Exact CV5 placement checks rejected: ${bridgeDiagnostics.placementRejected}`,
               `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
               `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
-              `Safe flat-ground CV5 fallbacks placed: ${safeFlatGroundFallbacks}`,
+              `ISOM bridge foundation repairs: ${isomBridgeRepairs}`,
+              `ISOM bridge repair attempts rejected: ${isomBridgeRepairFailures}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
               ...[...cv5MismatchCounts.entries()]
