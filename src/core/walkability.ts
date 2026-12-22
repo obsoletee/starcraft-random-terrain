@@ -168,3 +168,136 @@ export function buildWalkabilityMap(
     invalidTileCount,
   };
 }
+
+
+export interface NarrowPassage {
+  id: number;
+  size: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  /** Minimum Manhattan clearance from blocked space, in minitiles. */
+  minimumClearance: number;
+  /** Conservative estimated width, in minitiles. */
+  estimatedWidth: number;
+}
+
+export interface WalkabilityAnalysis {
+  /** Distance to the nearest blocked minitile or map boundary. */
+  clearance: Uint16Array;
+  narrowPassages: NarrowPassage[];
+  narrowMinitileCount: number;
+}
+
+/**
+ * Finds connected narrow areas using a Manhattan distance transform.
+ * This is a geometric estimate, not a unit-specific collision simulation.
+ */
+export function analyzeNarrowPassages(
+  map: WalkabilityMap,
+  maximumClearance = 2,
+): WalkabilityAnalysis {
+  if (!Number.isInteger(maximumClearance) || maximumClearance < 1) {
+    throw new RangeError("maximumClearance must be a positive integer");
+  }
+
+  const { minitileWidth: width, minitileHeight: height, cells } = map;
+  const clearance = new Uint16Array(cells.length);
+  const queue = new Int32Array(cells.length);
+  let head = 0;
+  let tail = 0;
+  const infinity = 0xffff;
+  clearance.fill(infinity);
+
+  // Blocked cells and the outside of the map are distance-zero obstacles.
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = y * width + x;
+      if (cells[at] === 0) {
+        clearance[at] = 0;
+        queue[tail++] = at;
+      } else if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        clearance[at] = 1;
+        queue[tail++] = at;
+      }
+    }
+  }
+
+  while (head < tail) {
+    const at = queue[head++];
+    const x = at % width;
+    const y = Math.floor(at / width);
+    const nextDistance = clearance[at] + 1;
+    const neighbours = [
+      x > 0 ? at - 1 : -1,
+      x + 1 < width ? at + 1 : -1,
+      y > 0 ? at - width : -1,
+      y + 1 < height ? at + width : -1,
+    ];
+    for (const next of neighbours) {
+      if (next < 0 || cells[next] === 0 || clearance[next] <= nextDistance) continue;
+      clearance[next] = nextDistance;
+      queue[tail++] = next;
+    }
+  }
+
+  const narrow = new Uint8Array(cells.length);
+  let narrowMinitileCount = 0;
+  for (let at = 0; at < cells.length; at += 1) {
+    if (cells[at] === 1 && clearance[at] <= maximumClearance) {
+      narrow[at] = 1;
+      narrowMinitileCount += 1;
+    }
+  }
+
+  const visited = new Uint8Array(cells.length);
+  const passages: NarrowPassage[] = [];
+  for (let start = 0; start < narrow.length; start += 1) {
+    if (!narrow[start] || visited[start]) continue;
+    let queueHead = 0;
+    let queueTail = 0;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    let minimumClearance = infinity;
+    queue[queueTail++] = start;
+    visited[start] = 1;
+
+    while (queueHead < queueTail) {
+      const at = queue[queueHead++];
+      const x = at % width;
+      const y = Math.floor(at / width);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+      minimumClearance = Math.min(minimumClearance, clearance[at]);
+      const neighbours = [
+        x > 0 ? at - 1 : -1,
+        x + 1 < width ? at + 1 : -1,
+        y > 0 ? at - width : -1,
+        y + 1 < height ? at + width : -1,
+      ];
+      for (const next of neighbours) {
+        if (next < 0 || !narrow[next] || visited[next]) continue;
+        visited[next] = 1;
+        queue[queueTail++] = next;
+      }
+    }
+
+    passages.push({
+      id: passages.length,
+      size: queueTail,
+      minX,
+      minY,
+      maxX,
+      maxY,
+      minimumClearance,
+      estimatedWidth: Math.max(1, minimumClearance * 2 - 1),
+    });
+  }
+
+  return { clearance, narrowPassages: passages, narrowMinitileCount };
+}
