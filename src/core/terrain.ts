@@ -313,11 +313,17 @@ export function generateNaturalTerrain(
     }
     // No player starts or base locations are prescribed. Terrain regions are
     // formed entirely from geography; raised areas remain naturally distributed.
-    const landform: Landform = structuredWater
-      ? "water"
-      : onMainRoute
-        ? "ground"
-        : rankedLandform;
+    // Explicit water layouts own their water mask. Do not leak unrelated
+    // low-ranked noise pockets into rivers/island channels: those stray
+    // pockets create false banks and fragment otherwise continuous channels.
+    const hasExplicitWaterLayout = waterLayout === "river" || waterLayout === "islands";
+    const landform: Landform = hasExplicitWaterLayout
+      ? structuredWater ? "water" : onMainRoute ? "ground" : rankedLandform === "water" ? "ground" : rankedLandform
+      : structuredWater
+        ? "water"
+        : onMainRoute
+          ? "ground"
+          : rankedLandform;
     const restrictedNoise = fractalNoise2D(
       nx * 10.5 + 27.1, ny * 10.5 - 14.3,
       normalizedSeed ^ 0x165667b1, 2, 0.56,
