@@ -303,32 +303,33 @@ export function generateNaturalTerrain(
         (nx < 0.48 && Math.abs(ny - tributaryCenter) <= tributaryWidth &&
           nx > 0.08 && nx < 0.48);
     } else if (waterLayout === "islands") {
-      const localSpacing = Math.min(width / columns, height / rows);
-      let nearestLand = Number.POSITIVE_INFINITY;
-      for (let island = 0; island < districts.length; island += 1) {
-        const center = districts[island];
-        const dx = x - center.x;
-        const dy = y - center.y;
-        const angle = Math.atan2(dy, dx);
-        const coastA = routeNoise(
-          Math.cos(angle) * 2.7 + island * 3.1,
-          Math.sin(angle) * 2.7 - island * 1.9,
-          0x510e527f,
-        );
-        const coastB = routeNoise(
-          nx * 13.0 + island * 5.3,
-          ny * 13.0 - island * 2.7,
-          0x1f83d9ab,
-        );
-        const direction = 0.78 + coastA * 0.42;
-        const roughness = (coastB - 0.5) * 5.2;
-        const radius = localSpacing * (0.32 + (island % 3) * 0.025) * direction + roughness;
-        const distance = Math.hypot(dx, dy);
-        nearestLand = Math.min(nearestLand, distance - radius);
-      }
-      // Irregular coastlines and varied landmass sizes replace repeated circles.
-      // Route corridors may still cross the channels and become bridge targets.
-      structuredWater = nearestLand > 0;
+      // An archipelago is a continuous geographic field, not a collection of
+      // circles placed on the route graph. Broad warped noise creates irregular
+      // island shelves, peninsulas and bays; a finer coastal signal breaks up
+      // the shoreline without turning the map into scattered puddles.
+      const coastWarpX = (routeNoise(nx * 2.6 + 8.3, ny * 2.6 - 3.7, 0x510e527f) - 0.5) * 0.19;
+      const coastWarpY = (routeNoise(nx * 2.6 - 5.1, ny * 2.6 + 9.2, 0x1f83d9ab) - 0.5) * 0.19;
+      const coastX = nx + coastWarpX;
+      const coastY = ny + coastWarpY;
+      const broadCoast = fractalNoise2D(
+        coastX * 3.6 + 14.7,
+        coastY * 3.6 - 6.4,
+        normalizedSeed ^ 0x510e527f,
+        4,
+        0.57,
+      );
+      const inletNoise = fractalNoise2D(
+        coastX * 8.4 - 2.8,
+        coastY * 8.4 + 11.6,
+        normalizedSeed ^ 0x1f83d9ab,
+        3,
+        0.53,
+      );
+      const shoreline = broadCoast * 0.76 + inletNoise * 0.24;
+      // Lower values are channels and open water. The threshold leaves broad
+      // playable land masses while allowing narrow natural straits to divide
+      // them; the route graph is overlaid separately and may cross those straits.
+      structuredWater = shoreline < 0.455;
     }
     // No player starts or base locations are prescribed. Terrain regions are
     // formed entirely from geography; raised areas remain naturally distributed.
