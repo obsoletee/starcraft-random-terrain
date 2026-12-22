@@ -167,7 +167,7 @@ export function generateNaturalTerrain(
     };
   })();
   type District = { x: number; y: number };
-  type Link = { a: District; b: District; bend: number };
+  type Link = { a: District; b: District; bend: number; radius: number };
   // Seeded Poisson-like placement avoids the visible rows and columns created
   // by jittering a rectangular grid. A best-candidate fallback guarantees the
   // requested number of districts even on compact maps.
@@ -226,6 +226,9 @@ export function generateNaturalTerrain(
           a: districts[bestFrom],
           b: districts[bestTo],
           bend: (nextRandom() - 0.5) * Math.min(width, height) * 0.12,
+          // The spanning backbone forms the broad valleys that tie districts
+          // together. Width varies subtly so the network does not look uniform.
+          radius: routeRadius * (0.90 + nextRandom() * 0.22),
         });
         connected.add(bestTo);
       }
@@ -239,6 +242,9 @@ export function generateNaturalTerrain(
         a: districts[from],
         b: districts[to],
         bend: (nextRandom() - 0.5) * Math.min(width, height) * 0.16,
+        // Optional links are narrower connectors: useful alternatives,
+        // but visually subordinate to the primary district network.
+        radius: routeRadius * (0.68 + nextRandom() * 0.16),
       });
     }
   }
@@ -246,6 +252,7 @@ export function generateNaturalTerrain(
   const routeMask = new Uint8Array(size);
   const routeRadius = Math.max(2.6, Math.min(4.2, Math.min(width, height) * 0.055));
   for (const link of links) {
+    const linkRadius = link.radius;
     const dx = link.b.x - link.a.x;
     const dy = link.b.y - link.a.y;
     const length = Math.hypot(dx, dy) || 1;
@@ -268,16 +275,16 @@ export function generateNaturalTerrain(
       const offset = envelope * (link.bend * 0.32 + wander * amplitude);
       const currentX = link.a.x + dx * t + normalX * offset;
       const currentY = link.a.y + dy * t + normalY * offset;
-      const minX = Math.max(0, Math.floor(Math.min(previousX, currentX) - routeRadius - 1));
-      const maxX = Math.min(width - 1, Math.ceil(Math.max(previousX, currentX) + routeRadius + 1));
-      const minY = Math.max(0, Math.floor(Math.min(previousY, currentY) - routeRadius - 1));
-      const maxY = Math.min(height - 1, Math.ceil(Math.max(previousY, currentY) + routeRadius + 1));
+      const minX = Math.max(0, Math.floor(Math.min(previousX, currentX) - linkRadius - 1));
+      const maxX = Math.min(width - 1, Math.ceil(Math.max(previousX, currentX) + linkRadius + 1));
+      const minY = Math.max(0, Math.floor(Math.min(previousY, currentY) - linkRadius - 1));
+      const maxY = Math.min(height - 1, Math.ceil(Math.max(previousY, currentY) + linkRadius + 1));
       for (let py = minY; py <= maxY; py += 1) for (let px = minX; px <= maxX; px += 1) {
         const vx = currentX - previousX; const vy = currentY - previousY;
         const segmentLength = vx * vx + vy * vy;
         const projection = segmentLength === 0 ? 0 : clamp01(((px - previousX) * vx + (py - previousY) * vy) / segmentLength);
         const distance = Math.hypot(px - (previousX + projection * vx), py - (previousY + projection * vy));
-        if (distance <= routeRadius) routeMask[py * width + px] = 1;
+        if (distance <= linkRadius) routeMask[py * width + px] = 1;
       }
       previousX = currentX; previousY = currentY;
     }
