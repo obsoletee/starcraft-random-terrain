@@ -344,6 +344,12 @@ function openGeneratorDialog(
               placementAttempts: 0,
               placementFailed: 0,
             };
+            // Capture the exact CV5 mismatch pairs reported by scmJS. This
+            // tells us whether the bridge expects shoreline/cliff groups or
+            // simply a different flat terrain pair at each footprint cell.
+            const cv5MismatchCounts = new Map<string, number>();
+            const cv5MismatchByBridge = new Map<number, number>();
+            const scenarioBeforeBridges = api.document.scenario();
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
@@ -458,6 +464,23 @@ function openGeneratorDialog(
                       const verdict = api.query.doodadPlacement(bridge.id, x, y);
                       if (!verdict?.ok) {
                         bridgeDiagnostics.placementRejected += 1;
+                        cv5MismatchByBridge.set(
+                          bridge.id,
+                          (cv5MismatchByBridge.get(bridge.id) ?? 0) + 1,
+                        );
+                        if (verdict && scenarioBeforeBridges) {
+                          for (const badIndex of verdict.bad) {
+                            const ox = badIndex % bridge.width;
+                            const oy = Math.floor(badIndex / bridge.width);
+                            const requiredGroup = bridge.required[badIndex] ?? 0;
+                            const tileId = scenarioBeforeBridges.tiles[
+                              (y + oy) * scenarioBeforeBridges.width + x + ox
+                            ];
+                            const actualGroup = api.terrain.tileInfo(tileId)?.group ?? -1;
+                            const key = `bridge#${bridge.id} expected#${requiredGroup} actual#${actualGroup}`;
+                            cv5MismatchCounts.set(key, (cv5MismatchCounts.get(key) ?? 0) + 1);
+                          }
+                        }
                         continue;
                       }
                       const index = tx.placeDoodad(bridge.id, x, y);
@@ -551,6 +574,15 @@ function openGeneratorDialog(
               `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
               `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
+              "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
+              ...[...cv5MismatchCounts.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 12)
+                .map(([pair, count]) => `  ${pair}: ${count}`),
+              "Rejected candidates by bridge:",
+              ...[...cv5MismatchByBridge.entries()]
+                .sort((a, b) => b[1] - a[1])
+                .map(([id, count]) => `  Bridge #${id}: ${count}`),
               ...bridgePlacements.map((placement) =>
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), water cells: ${placement.waterCells}`,
               ),
