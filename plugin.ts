@@ -305,6 +305,23 @@ function openGeneratorDialog(
                   };
                 })
               : null;
+            const doodadCategories = api.palette.doodadCategories();
+            const doodadInventory = doodadCategories.flatMap((category) =>
+              category.doodads.map((doodad) => ({
+                ...doodad,
+                category: category.name,
+                axes: api.palette.stretchAxes(doodad.id),
+              })),
+            );
+            const strategicDoodads = doodadInventory.filter((doodad) => {
+              const category = doodad.category.toLowerCase();
+              return doodad.ramp ||
+                category.includes("bridge") ||
+                category.includes("coast") ||
+                category.includes("temple") ||
+                category.includes("cliff");
+            });
+
             const lines = [
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
@@ -339,6 +356,15 @@ function openGeneratorDialog(
               passageAnalysis
                 ? "Width is a geometric estimate, not a unit collision guarantee."
                 : "",
+              "",
+              "",
+              "JUNGLE DOODAD CATALOGUE",
+              `Categories: ${doodadCategories.length}; doodads: ${doodadInventory.length}`,
+              `Strategic candidates (ramps / bridges / coasts / temples / cliffs): ${strategicDoodads.length}`,
+              ...strategicDoodads.map((doodad) =>
+                `- ${doodad.category} #${doodad.id} (${doodad.width}×${doodad.height})${doodad.ramp ? " [ramp]" : ""}${doodad.axes.length ? ` [stretch: ${doodad.axes.join(", ")}]` : ""}`,
+              ),
+              "Doodads are inventoried from the loaded Jungle palette; placement is intentionally deferred until matching geography exists.",
               "",
               "UNIT-SPECIFIC PASSABILITY (units.dat collision extents)",
               ...(unitPassabilityReports
