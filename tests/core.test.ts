@@ -133,34 +133,20 @@ describe("generateNaturalTerrain", () => {
     expect(groundCount).toBeGreaterThan(width * height * 0.08);
   });
 
-  it("keeps compact maps focused on one local terrain district", () => {
-    const width = 64;
-    const height = 64;
-    const model = generateNaturalTerrain(width, height, 20261222);
-    const plateaus = model.cells.filter((cell) => cell.basePlateau);
-    const temple = model.cells.filter((cell) => cell.temple);
-    expect(plateaus.length).toBeGreaterThan(35);
-    expect(plateaus.length).toBeLessThan(120);
-    expect(temple.length).toBeGreaterThan(20);
-    // A compact map should not inherit four corner bases from the 128x128 layout.
-    const plateauColumns = new Set(
-      plateaus.map((cell) => model.cells.indexOf(cell) % width),
-    );
-    expect(Math.max(...plateauColumns)).toBeGreaterThan(width * 0.6);
-    expect(Math.min(...plateauColumns)).toBeGreaterThan(width * 0.5);
+  it("generates natural restricted patches without prescribing player starts", () => {
+    const model = generateNaturalTerrain(128, 128, 20261222);
+    const restricted = model.cells.filter((cell) => cell.restricted);
+    expect(restricted.length).toBeGreaterThan(100);
+    expect(restricted.length).toBeLessThan(128 * 128 * 0.3);
+    expect(restricted.every((cell) => !cell.water && !cell.route)).toBe(true);
+    expect(model.cells.every((cell) => !("basePlateau" in cell))).toBe(true);
   });
 
-  it("creates four broad raised buildable base plateaus with non-buildable temple edging", () => {
-    const width = 128;
-    const height = 128;
-    const model = generateNaturalTerrain(width, height, 20261222);
-    const plateaus = model.cells.filter((cell) => cell.basePlateau);
-    const temple = model.cells.filter((cell) => cell.temple);
-    expect(plateaus.length).toBeGreaterThan(350);
-    expect(temple.length).toBeGreaterThan(200);
-    expect(plateaus.every((cell) => cell.landform === "raised")).toBe(true);
-    expect(plateaus.every((cell) => !cell.temple && !cell.water)).toBe(true);
-    expect(temple.every((cell) => cell.surface === "temple" && !cell.water)).toBe(true);
+  it("keeps compact maps as coherent natural fragments without forced base layouts", () => {
+    const model = generateNaturalTerrain(64, 64, 20261222);
+    expect(model.cells.filter((cell) => cell.landform === "raised").length).toBeGreaterThan(100);
+    expect(model.cells.filter((cell) => cell.route).length).toBeGreaterThan(64 * 3);
+    expect(model.cells.some((cell) => cell.restricted)).toBe(true);
   });
 
   it("marks gameplay corridors independently from surface styling", () => {
