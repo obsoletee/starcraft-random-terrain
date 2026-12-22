@@ -399,6 +399,7 @@ function openGeneratorDialog(
                   api.terrain.flatGroupOf(terrain.id) === (group & ~1),
                 );
               const scenarioBeforeBridges = api.document.scenario();
+              const repairAttemptedBridgeIds = new Set<number>();
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
                   if (bridgePlacements.length >= bridgeLimit) break;
@@ -471,7 +472,7 @@ function openGeneratorDialog(
                       bridgeDiagnostics.bankAligned += 1;
                       bridgeDiagnostics.placementAttempts += 1;
                       const verdict = api.query.doodadPlacement(bridge.id, x, y);
-                      if (!verdict?.ok) {
+                      if (!verdict || !verdict.ok) {
                         bridgeDiagnostics.placementRejected += 1;
                         cv5MismatchByBridge.set(
                           bridge.id,
@@ -483,9 +484,12 @@ function openGeneratorDialog(
                         // terrain. Repaint only the exact required ISOM
                         // diamonds, then ask scmJS to run its normal CV5 check
                         // again. No doodad is placed unless that check passes.
-                        let repairable = verdict.bad.length > 0;
+                        const canAttemptRepair = !repairAttemptedBridgeIds.has(bridge.id);
+                        if (canAttemptRepair) repairAttemptedBridgeIds.add(bridge.id);
+                        let repairable = Boolean(verdict && verdict.bad.length > 0);
+                        const badCells = verdict?.bad ?? [];
                         const repairs = new Map<string, { diamond: ReturnType<typeof api.terrain.diamondAt>; terrainId: number }>();
-                        for (const badIndex of verdict.bad) {
+                        for (const badIndex of badCells) {
                           const ox = badIndex % bridge.width;
                           const oy = Math.floor(badIndex / bridge.width);
                           const requiredGroup = bridge.required[badIndex] ?? 0;
@@ -506,7 +510,7 @@ function openGeneratorDialog(
                           }
                           repairs.set(key, { diamond, terrainId: requiredTerrain.id });
                         }
-                        if (repairable && repairs.size > 0) {
+                        if (canAttemptRepair && repairable && repairs.size > 0) {
                           let paintedRepairs = 0;
                           for (const repair of repairs.values()) {
                             if (tx.paintIsom(repair.diamond, repair.terrainId)) paintedRepairs += 1;
@@ -525,7 +529,7 @@ function openGeneratorDialog(
                           isomBridgeRepairFailures += 1;
                         }
                         if (verdict && scenarioBeforeBridges) {
-                          for (const badIndex of verdict.bad) {
+                          for (const badIndex of badCells) {
                             const ox = badIndex % bridge.width;
                             const oy = Math.floor(badIndex / bridge.width);
                             const requiredGroup = bridge.required[badIndex] ?? 0;
