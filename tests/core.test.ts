@@ -133,6 +133,13 @@ describe("generateNaturalTerrain", () => {
     expect(groundCount).toBeGreaterThan(width * height * 0.08);
   });
 
+  it("marks gameplay corridors independently from surface styling", () => {
+    const model = generateNaturalTerrain(128, 128, 20261221);
+    const routes = model.cells.filter((cell) => cell.route);
+    expect(routes.length).toBeGreaterThan(128 * 8);
+    expect(routes.every((cell) => cell.landform === "ground")).toBe(true);
+    expect(routes.some((cell) => cell.surface === "muddy")).toBe(true);
+  });
   it("keeps cosmetic surface separate from gameplay landform", () => {
     const model = generateNaturalTerrain(64, 64, 1234);
     expect(new Set(model.cells.map((cell) => cell.surface)).size).toBeGreaterThan(1);
