@@ -267,6 +267,58 @@ export function generateNaturalTerrain(
     }
   }
 
+  // Secondary footpaths grow from the primary network rather than
+  // connecting every region to every other region. Each is a short curved
+  // branch with a deliberate dead end; its first point lies on a main route,
+  // so it adds exploration pockets without fragmenting the strategic network.
+  const sideTrailCount = Math.min(24, Math.max(1, Math.floor(size / 1800)));
+  for (let trail = 0; trail < sideTrailCount && links.length > 0; trail += 1) {
+    const parent = links[Math.floor(nextRandom() * links.length)];
+    const startT = 0.22 + nextRandom() * 0.56;
+    const startX = parent.a.x + (parent.b.x - parent.a.x) * startT;
+    const startY = parent.a.y + (parent.b.y - parent.a.y) * startT;
+    const angle = nextRandom() * Math.PI * 2;
+    const length = Math.min(width, height) * (0.10 + nextRandom() * 0.12);
+    const endX = Math.max(2, Math.min(width - 3, startX + Math.cos(angle) * length));
+    const endY = Math.max(2, Math.min(height - 3, startY + Math.sin(angle) * length));
+    const controlOffset = (nextRandom() - 0.5) * length * 0.72;
+    const normalX = -Math.sin(angle);
+    const normalY = Math.cos(angle);
+    const controlX = (startX + endX) * 0.5 + normalX * controlOffset;
+    const controlY = (startY + endY) * 0.5 + normalY * controlOffset;
+    const radius = Math.max(1.35, routeRadius * 0.58);
+    const steps = Math.max(12, Math.ceil(length * 0.9));
+    let previousX = startX;
+    let previousY = startY;
+    for (let segment = 1; segment <= steps; segment += 1) {
+      const t = segment / steps;
+      const inverse = 1 - t;
+      const currentX = inverse * inverse * startX + 2 * inverse * t * controlX + t * t * endX;
+      const currentY = inverse * inverse * startY + 2 * inverse * t * controlY + t * t * endY;
+      const minX = Math.max(0, Math.floor(Math.min(previousX, currentX) - radius - 1));
+      const maxX = Math.min(width - 1, Math.ceil(Math.max(previousX, currentX) + radius + 1));
+      const minY = Math.max(0, Math.floor(Math.min(previousY, currentY) - radius - 1));
+      const maxY = Math.min(height - 1, Math.ceil(Math.max(previousY, currentY) + radius + 1));
+      const vx = currentX - previousX;
+      const vy = currentY - previousY;
+      const segmentLength = vx * vx + vy * vy;
+      for (let py = minY; py <= maxY; py += 1) {
+        for (let px = minX; px <= maxX; px += 1) {
+          const projection = segmentLength === 0 ? 0 : clamp01(
+            ((px - previousX) * vx + (py - previousY) * vy) / segmentLength,
+          );
+          const distance = Math.hypot(
+            px - (previousX + projection * vx),
+            py - (previousY + projection * vy),
+          );
+          if (distance <= radius) routeMask[py * width + px] = 1;
+        }
+      }
+      previousX = currentX;
+      previousY = currentY;
+    }
+  }
+
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
     const x = index % width;
