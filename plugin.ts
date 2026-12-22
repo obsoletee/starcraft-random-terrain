@@ -184,6 +184,15 @@ function openGeneratorDialog(
               buildableByHeight.set(terrain.height, group);
             }
             const availableHeights = [...buildableByHeight.keys()].sort((a, b) => a - b);
+            // Mud is a deliberate road surface, not a random biome. It may be
+            // non-buildable in the tileset, so resolve it separately from the
+            // ordinary buildable terrain palette.
+            const mudByHeight = new Map<number, typeof types[number]>();
+            for (const terrain of types) {
+              if (terrain.name.toLowerCase().includes("mud")) {
+                mudByHeight.set(terrain.height, terrain);
+              }
+            }
             const heightForLandform = {
               ground: 0,
               raised: 1,
@@ -249,7 +258,9 @@ function openGeneratorDialog(
                         ? candidate
                         : best,
                     availableHeights[0]);
-                const terrain = chooseGroundTerrain(actualHeight, cell.surface);
+                const terrain = cell.route
+                  ? mudByHeight.get(actualHeight) ?? chooseGroundTerrain(actualHeight, cell.surface)
+                  : chooseGroundTerrain(actualHeight, cell.surface);
                 if (terrain && tx.paintIsom(diamond, terrain.id)) {
                   counters.painted += 1;
                 } else {
@@ -388,7 +399,7 @@ function openGeneratorDialog(
               "",
               "Terrain mapping:",
               "Gameplay geometry: water / ground / raised / ridge",
-              "Cosmetic styles: dry / lush / muddy (buildable terrain variants only)",
+              "Surface styles: dry / lush / muddy; Mud terrain is preferred on marked strategic routes when available.",
               ...availableHeights.map((height) =>
                 `Height ${height}: ${(buildableByHeight.get(height) ?? []).map((terrain) => terrain.name).join(", ")}`,
               ),
