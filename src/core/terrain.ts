@@ -303,16 +303,12 @@ export function generateNaturalTerrain(
         (nx < 0.48 && Math.abs(ny - tributaryCenter) <= tributaryWidth &&
           nx > 0.08 && nx < 0.48);
     } else if (waterLayout === "islands") {
-      const islandCenters = [
-        [0.25, 0.27], [0.70, 0.25], [0.48, 0.72], [0.82, 0.76],
-      ] as const;
-      const nearestIsland = islandCenters.reduce((nearest, center) =>
-        Math.min(nearest, Math.hypot(
-          (nx - center[0]) * 1.0,
-          (ny - center[1]) * (width / Math.max(1, height)),
-        )), Number.POSITIVE_INFINITY);
+      const nearestIsland = districts.reduce((nearest, center) =>
+        Math.min(nearest, Math.hypot(x - center.x, y - center.y)),
+        Number.POSITIVE_INFINITY);
       const coastNoise = routeNoise(nx * 8.0 + 21.0, ny * 8.0 - 13.0, 0x510e527f);
-      const landRadius = 0.19 + (coastNoise - 0.5) * 0.075;
+      const localSpacing = Math.min(width / columns, height / rows);
+      const landRadius = localSpacing * 0.40 + (coastNoise - 0.5) * 5.5;
       structuredWater = nearestIsland > landRadius;
     }
     // No player starts or base locations are prescribed. Terrain regions are
