@@ -188,6 +188,19 @@ export function generateNaturalTerrain(
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
   };
 
+  // Composition scales by map area: compact maps get one focused landmark,
+  // while larger maps can support several distinct base/terrain districts.
+  const minDimension = Math.min(width, height);
+  const mapScale = minDimension / 128;
+  const compactMap = width * height < 96 * 96;
+  const baseCenters: ReadonlyArray<readonly [number, number]> = compactMap
+    ? [[0.72, 0.5]]
+    : [[0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78]];
+  const plateauRadius = Math.min(0.09, 0.047 / Math.max(0.5, mapScale));
+  const templeOuterRadius = Math.min(0.13, 0.067 / Math.max(0.5, mapScale));
+  const primaryRouteHalfWidth = 0.045 * Math.max(0.5, mapScale);
+  const secondaryRouteHalfWidth = 0.028 * Math.max(0.5, mapScale);
+
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
     const x = index % width;
@@ -196,11 +209,15 @@ export function generateNaturalTerrain(
     const ny = y / Math.max(1, height - 1);
     const horizontalDistance = Math.abs(ny - routeYAt(nx));
     const verticalDistance = Math.abs(nx - routeXAt(ny));
-    const horizontalWidth = routeHalfWidthAt(nx);
-    const verticalWidth = routeHalfWidthAt(ny);
-    const onMainRoute =
-      horizontalDistance <= horizontalWidth ||
-      verticalDistance <= verticalWidth;
+    const horizontalWidth = primaryRouteHalfWidth +
+      0.012 * Math.max(0.5, mapScale) * Math.sin(Math.PI * nx) ** 2;
+    const verticalWidth = primaryRouteHalfWidth +
+      0.012 * Math.max(0.5, mapScale) * Math.sin(Math.PI * ny) ** 2;
+    // A 64x64 map is a single playable fragment, not a miniature version
+    // of the full cross-map highway network. Add the second axis only when
+    // the map has enough area to support multiple connected districts.
+    const onMainRoute = horizontalDistance <= horizontalWidth ||
+      (!compactMap && verticalDistance <= verticalWidth);
     // A small central interchange gives players a readable decision point
     // without adding a maze of secondary corridors.
     const centralHub = Math.hypot(nx - 0.5, ny - 0.5) <= 0.09;
@@ -219,8 +236,9 @@ export function generateNaturalTerrain(
       routeXAt(0.71), 0.71,
     );
     const onSecondaryRoute =
-      upperConnectorDistance <= 0.028 ||
-      lowerConnectorDistance <= 0.028;
+      !compactMap &&
+      (upperConnectorDistance <= secondaryRouteHalfWidth ||
+        lowerConnectorDistance <= secondaryRouteHalfWidth);
 
     const rank = rankByIndex[index];
     const rankedLandform: Landform =
@@ -265,9 +283,6 @@ export function generateNaturalTerrain(
     // Four broad base plateaus are placed before cosmetic terrain.
     // Their access lanes connect to the central travel network, so raised
     // bases are not stranded on top of inaccessible mesas.
-    const baseCenters = [
-      [0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78],
-    ] as const;
     let baseDistance = Number.POSITIVE_INFINITY;
     let nearestBase: readonly [number, number] = baseCenters[0];
     for (const center of baseCenters) {
@@ -277,10 +292,10 @@ export function generateNaturalTerrain(
         nearestBase = center;
       }
     }
-    const basePlateau = baseDistance <= 0.047;
-    const temple = baseDistance > 0.047 && baseDistance <= 0.067 &&
+    const basePlateau = baseDistance <= plateauRadius;
+    const temple = baseDistance > plateauRadius && baseDistance <= templeOuterRadius &&
       !structuredWater && rankedLandform !== "water";
-    const baseApproach = baseDistance > 0.047 &&
+    const baseApproach = baseDistance > plateauRadius &&
       distanceToSegment(nx, ny, nearestBase[0], nearestBase[1], 0.5, 0.5) <= 0.018;
 
     const landform: Landform = structuredWater
