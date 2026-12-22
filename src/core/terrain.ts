@@ -1,7 +1,7 @@
 import { fractalNoise2D } from "./noise.js";
 
 export type Landform = "water" | "ground" | "raised" | "ridge";
-export type SurfaceStyle = "dry" | "lush" | "muddy" | "temple";
+export type SurfaceStyle = "dry" | "lush" | "muddy";
 
 export interface TerrainCell {
   elevation: number;
@@ -10,10 +10,8 @@ export interface TerrainCell {
   surface: SurfaceStyle;
   /** True for intentionally carved travel corridors, including the main road. */
   route: boolean;
-  /** A broad, flat, buildable area intended for a base. */
-  basePlateau: boolean;
-  /** Non-buildable raised edging intended for defensive terrain shaping. */
-  temple: boolean;
+  /** Naturally occurring restricted patch; independent of elevation and routes. */
+  restricted: boolean;
   water: boolean;
 }
 
@@ -184,18 +182,11 @@ export function generateNaturalTerrain(
     return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
   };
 
-  // Composition scales by map area: compact maps get one focused landmark,
-  // while larger maps can support several distinct base/terrain districts.
-  const minDimension = Math.min(width, height);
-  const mapScale = minDimension / 128;
+  // Corridor width is kept in tile units so it does not balloon on large maps.
   const compactMap = width * height < 96 * 96;
-  const baseCenters: ReadonlyArray<readonly [number, number]> = compactMap
-    ? [[0.72, 0.5]]
-    : [[0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78]];
-  const plateauRadius = Math.min(0.09, 0.047 / Math.max(0.5, mapScale));
-  const templeOuterRadius = Math.min(0.13, 0.067 / Math.max(0.5, mapScale));
-  const primaryRouteHalfWidth = 0.045 * Math.max(0.5, mapScale);
-  const secondaryRouteHalfWidth = 0.028 * Math.max(0.5, mapScale);
+  const sizeScale = Math.sqrt((width * height) / (128 * 128));
+  const primaryRouteHalfWidth = (6 / Math.max(width, height)) * 2;
+  const secondaryRouteHalfWidth = (3.5 / Math.max(width, height)) * 2;
 
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
@@ -276,41 +267,28 @@ export function generateNaturalTerrain(
       const landRadius = 0.19 + (coastNoise - 0.5) * 0.075;
       structuredWater = nearestIsland > landRadius;
     }
-    // Four broad base plateaus are placed before cosmetic terrain.
-    // Their access lanes connect to the central travel network, so raised
-    // bases are not stranded on top of inaccessible mesas.
-    let baseDistance = Number.POSITIVE_INFINITY;
-    let nearestBase: readonly [number, number] = baseCenters[0];
-    for (const center of baseCenters) {
-      const distance = Math.hypot(nx - center[0], ny - center[1]);
-      if (distance < baseDistance) {
-        baseDistance = distance;
-        nearestBase = center;
-      }
-    }
-    const basePlateau = baseDistance <= plateauRadius;
-    const temple = baseDistance > plateauRadius && baseDistance <= templeOuterRadius &&
-      !structuredWater && rankedLandform !== "water";
-    const baseApproach = baseDistance > plateauRadius &&
-      distanceToSegment(nx, ny, nearestBase[0], nearestBase[1], 0.5, 0.5) <= 0.018;
-
+    // No player starts or base locations are prescribed. Terrain regions are
+    // formed entirely from geography; raised areas remain naturally distributed.
     const landform: Landform = structuredWater
       ? "water"
-      : basePlateau
-        ? "raised"
-        : onMainRoute || centralHub || onSecondaryRoute || baseApproach
-          ? "ground"
-          : rankedLandform;
+      : onMainRoute || centralHub || onSecondaryRoute
+        ? "ground"
+        : rankedLandform;
+    const restrictedNoise = fractalNoise2D(
+      wx * 10.5 + 27.1, wy * 10.5 - 14.3,
+      normalizedSeed ^ 0x165667b1, 2, 0.56,
+    );
+    const restricted = !structuredWater && !onMainRoute && !centralHub &&
+      !onSecondaryRoute && restrictedNoise > 0.72;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
       elevation,
       moisture,
       landform,
-      surface: temple ? "temple" : classifySurface(moisture),
-      route: onMainRoute || centralHub || onSecondaryRoute || baseApproach,
-      basePlateau: basePlateau && !structuredWater,
-      temple,
+      surface: classifySurface(moisture),
+      route: onMainRoute || centralHub || onSecondaryRoute,
+      restricted,
       water: landform === "water",
     };
   }
