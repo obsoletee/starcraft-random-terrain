@@ -190,10 +190,14 @@ export function generateNaturalTerrain(
     // main lanes. They terminate on the primary routes rather than reaching
     // every map edge, preserving a clear hierarchy of routes.
     const upperConnectorDistance = distanceToSegment(
-      nx, ny, 0.29, 0.29, 0.43, 0.43,
+      nx, ny,
+      0.29, routeYAt(0.29),
+      routeXAt(0.29), 0.29,
     );
     const lowerConnectorDistance = distanceToSegment(
-      nx, ny, 0.57, 0.57, 0.71, 0.71,
+      nx, ny,
+      0.71, routeYAt(0.71),
+      routeXAt(0.71), 0.71,
     );
     const onSecondaryRoute =
       upperConnectorDistance <= 0.012 ||
