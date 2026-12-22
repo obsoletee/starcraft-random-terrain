@@ -42,7 +42,18 @@ function openGeneratorDialog(
   setModel: (model: TerrainModel) => void,
 ): void {
   const w = api.ui.widgets;
-  const seedInput = w.number({ value: 20261221, min: 0, max: 4294967295 });
+  const seedInput = w.number({ value: undefined, min: 0, max: 4294967295 });
+  // Keep the field visually empty while using a reproducible random seed
+  // until the user explicitly enters their own value.
+  let generatedSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
+  const currentSeed = (): number => {
+    const entered = String(seedInput.value ?? "").trim();
+    if (entered === "") return generatedSeed;
+    const parsed = Number(entered);
+    return Number.isFinite(parsed)
+      ? Math.max(0, Math.min(0xffffffff, Math.floor(parsed))) >>> 0
+      : generatedSeed;
+  };
   const widthInput = w.number({ value: 128, min: 32, max: 256 });
   const heightInput = w.number({ value: 128, min: 32, max: 256 });
   let mapWidth = 128;
@@ -74,12 +85,12 @@ function openGeneratorDialog(
     const model = generateNaturalTerrain(
       mapWidth,
       mapHeight,
-      Number(seedInput.value),
+      currentSeed(),
       {
         waterRatio: 0.07,
         ridgeRatio: 0.13,
         raisedRatio: 0.30,
-        waterLayout: waterLayoutForSeed(Number(seedInput.value)),
+        waterLayout: waterLayoutForSeed(currentSeed()),
       },
     );
     setModel(model);
@@ -95,8 +106,8 @@ function openGeneratorDialog(
       ...currentInfo,
       "",
       `TERRAIN MODEL (${mapWidth} × ${mapHeight})`,
-      `Seed: ${seedInput.value}`,
-      `Water layout: ${waterLayoutForSeed(Number(seedInput.value))}`,
+      `Seed: ${currentSeed()}`,
+      `Water layout: ${waterLayoutForSeed(currentSeed())}`,
       "Water: " + percentage("water"),
       "Ground: " + percentage("ground"),
       "Raised: " + percentage("raised"),
@@ -541,7 +552,7 @@ function openGeneratorDialog(
               "",
               "Terrain mapping:",
               "Gameplay geometry: water / ground / raised / ridge",
-              "Surface styles: dry / lush / muddy; Mud terrain is preferred on marked strategic routes when available.",
+              "Surface styles: dry / lush / muddy; cosmetic only, independent from gameplay geometry.",
               ...availableHeights.map((height) =>
                 `Height ${height}: ${(buildableByHeight.get(height) ?? []).map((terrain) => terrain.name).join(", ")}`,
               ),
