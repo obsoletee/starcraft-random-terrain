@@ -329,7 +329,7 @@ export function generateNaturalTerrain(
       // Lower values are channels and open water. The threshold leaves broad
       // playable land masses while allowing narrow natural straits to divide
       // them; the route graph is overlaid separately and may cross those straits.
-      structuredWater = shoreline < 0.455;
+      structuredWater = shoreline < 0.47;
     }
     // No player starts or base locations are prescribed. Terrain regions are
     // formed entirely from geography; raised areas remain naturally distributed.
