@@ -202,22 +202,20 @@ function openGeneratorDialog(
               buildableByHeight.set(terrain.height, group);
             }
             const availableHeights = [...buildableByHeight.keys()].sort((a, b) => a - b);
-            const templeByHeight = new Map<number, typeof types[number]>();
-            const nonBuildableByHeight = new Map<number, typeof types[number]>();
+            const restrictedByHeight = new Map<number, typeof types[number]>();
             for (const terrain of types) {
               if (terrain.buildable) continue;
               const group = nonBuildableByHeight.get(terrain.height);
               if (!group) nonBuildableByHeight.set(terrain.height, terrain);
-              if (terrain.name.toLowerCase().includes("temple")) {
-                templeByHeight.set(terrain.height, terrain);
+              if (!restrictedByHeight.has(terrain.height)) {
+                restrictedByHeight.set(terrain.height, terrain);
               }
             }
-            // Mud is a deliberate road surface, not a random biome. It may be
-            // non-buildable in the tileset, so resolve it separately from the
-            // ordinary buildable terrain palette.
+            // Mud is a road surface only when it preserves buildability.
+            // Surface styling must not silently change construction rules.
             const mudByHeight = new Map<number, typeof types[number]>();
             for (const terrain of types) {
-              if (terrain.name.toLowerCase().includes("mud")) {
+              if (terrain.buildable && terrain.name.toLowerCase().includes("mud")) {
                 mudByHeight.set(terrain.height, terrain);
               }
             }
@@ -286,9 +284,8 @@ function openGeneratorDialog(
                         ? candidate
                         : best,
                     availableHeights[0]);
-                const terrain = cell.temple
-                  ? templeByHeight.get(actualHeight) ??
-                    nonBuildableByHeight.get(actualHeight) ??
+                const terrain = cell.restricted
+                  ? restrictedByHeight.get(actualHeight) ??
                     chooseGroundTerrain(actualHeight, cell.surface)
                   : cell.route
                     ? mudByHeight.get(actualHeight) ?? chooseGroundTerrain(actualHeight, cell.surface)
@@ -375,42 +372,39 @@ function openGeneratorDialog(
                 category.includes("cliff");
             });
 
-            // Ramps are only attempted around planned base plateaus. Their
-            // exact CV5 ground requirements are checked by scmJS after terrain
-            // painting; no ramp is forced onto an incompatible cliff shape.
+            // Ramps are considered at natural transitions between raised and
+            // lower ground, never around assumed player starts. Exact CV5
+            // requirements are checked by scmJS before placement.
             const rampCandidates = strategicDoodads
               .filter((doodad) => doodad.ramp)
               .sort((a, b) => a.width * a.height - b.width * b.height);
-            const rampPlacements: Array<{ base: number; doodad: number; x: number; y: number }> = [];
+            const rampPlacements: Array<{ doodad: number; x: number; y: number }> = [];
             const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
-            const compactMap = model.width * model.height < 96 * 96;
-            const baseCenters = compactMap
-              ? [[0.72, 0.5]] as const
-              : [[0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78]] as const;
-            const bridgeLimit = Math.min(6, Math.max(1,
+            const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
+            const bridgeLimit = featureLimit;
+            const rampLimit = featureLimit;
             if (rampCandidates.length > 0) {
-              api.document.edit("Place ramps at base plateaus", (tx) => {
-                for (let base = 0; base < baseCenters.length; base += 1) {
-                  const [cx, cy] = baseCenters[base];
-                  const centerX = Math.round(cx * (mapWidth - 1));
-                  const centerY = Math.round(cy * (mapHeight - 1));
-                  let placed = false;
-                  for (const ramp of rampCandidates) {
-                    for (let y = Math.max(0, centerY - 12); y <= Math.min(mapHeight - ramp.height, centerY + 8) && !placed; y += 2) {
-                      for (let x = Math.max(0, centerX - 12); x <= Math.min(mapWidth - ramp.width, centerX + 8); x += 2) {
-                        const verdict = api.query.doodadPlacement(ramp.id, x, y);
-                        if (!verdict?.ok) continue;
-                        const index = tx.placeDoodad(ramp.id, x, y);
-                        if (index >= 0) {
-                          rampPlacements.push({ base: base + 1, doodad: ramp.id, x, y });
-                          placed = true;
-                          break;
+              api.document.edit("Place ramps at natural elevation transitions", (tx) => {
+                for (const ramp of rampCandidates) {
+                  for (let y = 0; y <= mapHeight - ramp.height && rampPlacements.length < rampLimit; y += 2) {
+                    for (let x = 0; x <= mapWidth - ramp.width && rampPlacements.length < rampLimit; x += 2) {
+                      let hasRaised = false;
+                      let hasLower = false;
+                      for (let oy = 0; oy < ramp.height; oy += 1) {
+                        for (let ox = 0; ox < ramp.width; ox += 1) {
+                          const cell = model.cells[(y + oy) * mapWidth + x + ox];
+                          if (cell.landform === "raised" || cell.landform === "ridge") hasRaised = true;
+                          if (cell.landform === "ground") hasLower = true;
                         }
                       }
+                      if (!hasRaised || !hasLower) continue;
+                      const verdict = api.query.doodadPlacement(ramp.id, x, y);
+                      if (!verdict?.ok) continue;
+                      const index = tx.placeDoodad(ramp.id, x, y);
+                      if (index >= 0) rampPlacements.push({ doodad: ramp.id, x, y });
                     }
-                    if (placed) break;
                   }
                 }
               });
@@ -461,13 +455,13 @@ function openGeneratorDialog(
               "REAL JUNGLE TERRAIN GENERATED",
               `Seed: ${model.seed}`,
               `Water layout: ${waterLayoutForSeed(model.seed)}`,
-              `Base plateau cells: ${model.cells.filter((cell) => cell.basePlateau).length}`,
-              `Temple / non-buildable edging cells: ${model.cells.filter((cell) => cell.temple).length}`,
-              `Temple terrain types available: ${templeByHeight.size}`,
+              `Restricted natural patches: ${model.cells.filter((cell) => cell.restricted).length}`,
+              `Non-buildable terrain heights available: ${restrictedByHeight.size}`,
+              `Terrain regions: no player starts or base count prescribed`,
               `Non-buildable terrain heights available: ${nonBuildableByHeight.size}`,
-              `Ramp doodads placed at base plateaus: ${rampPlacements.length}`,
+              `Ramp doodads placed at natural elevation transitions: ${rampPlacements.length}`,
               ...rampPlacements.map((placement) =>
-                `  Base ${placement.base}: doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
+                `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
               ),
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               ...bridgePlacements.map((placement) =>
