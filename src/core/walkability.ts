@@ -301,3 +301,129 @@ export function analyzeNarrowPassages(
 
   return { clearance, narrowPassages: passages, narrowMinitileCount };
 }
+
+
+export interface UnitFootprint {
+  /** Collision extents from the unit centre, in map pixels (units.dat). */
+  left: number;
+  up: number;
+  right: number;
+  down: number;
+}
+
+function connectedMap(
+  source: WalkabilityMap,
+  cells: Uint8Array,
+): WalkabilityMap {
+  const { minitileWidth, minitileHeight } = source;
+  const componentIds = new Int32Array(cells.length);
+  componentIds.fill(-1);
+  const queue = new Int32Array(cells.length);
+  const components: WalkabilityComponent[] = [];
+  let walkableCount = 0;
+
+  for (let start = 0; start < cells.length; start += 1) {
+    if (cells[start] === 0) continue;
+    walkableCount += 1;
+    if (componentIds[start] !== -1) continue;
+
+    const id = components.length;
+    let head = 0;
+    let tail = 0;
+    let minX = minitileWidth;
+    let minY = minitileHeight;
+    let maxX = -1;
+    let maxY = -1;
+    let edgeMask = 0;
+    queue[tail++] = start;
+    componentIds[start] = id;
+
+    while (head < tail) {
+      const at = queue[head++];
+      const x = at % minitileWidth;
+      const y = Math.floor(at / minitileWidth);
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+      if (x === 0) edgeMask |= 1;
+      if (x === minitileWidth - 1) edgeMask |= 2;
+      if (y === 0) edgeMask |= 4;
+      if (y === minitileHeight - 1) edgeMask |= 8;
+
+      const neighbours = [
+        x > 0 ? at - 1 : -1,
+        x + 1 < minitileWidth ? at + 1 : -1,
+        y > 0 ? at - minitileWidth : -1,
+        y + 1 < minitileHeight ? at + minitileWidth : -1,
+      ];
+      for (const next of neighbours) {
+        if (next < 0 || cells[next] === 0 || componentIds[next] !== -1) continue;
+        componentIds[next] = id;
+        queue[tail++] = next;
+      }
+    }
+    components.push({ id, size: tail, minX, minY, maxX, maxY, edgeMask });
+  }
+
+  return {
+    ...source,
+    cells,
+    componentIds,
+    components,
+    walkableCount,
+    blockedCount: cells.length - walkableCount,
+  };
+}
+
+/**
+ * Erodes the walkability grid by a unit's real units.dat collision extents.
+ * Each output cell means the unit centre can stand at that minitile centre
+ * without its rectangular collision box touching blocked terrain or leaving
+ * the map. This is a conservative grid approximation, not path simulation.
+ */
+export function buildUnitPassabilityMap(
+  map: WalkabilityMap,
+  footprint: UnitFootprint,
+): WalkabilityMap {
+  for (const [name, value] of Object.entries(footprint)) {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new RangeError(`${name} must be a non-negative finite number`);
+    }
+  }
+
+  const { minitileWidth: width, minitileHeight: height, cells } = map;
+  const passable = new Uint8Array(cells.length);
+  const minitilePixels = 8;
+  const mapPixelWidth = width * minitilePixels;
+  const mapPixelHeight = height * minitilePixels;
+
+  for (let y = 0; y < height; y += 1) {
+    const centerY = y * minitilePixels + minitilePixels / 2;
+    const minY = Math.floor((centerY - footprint.up) / minitilePixels);
+    const maxY = Math.floor((centerY + footprint.down) / minitilePixels);
+    for (let x = 0; x < width; x += 1) {
+      const centerX = x * minitilePixels + minitilePixels / 2;
+      const minX = Math.floor((centerX - footprint.left) / minitilePixels);
+      const maxX = Math.floor((centerX + footprint.right) / minitilePixels);
+      if (
+        minX < 0 || minY < 0 ||
+        (centerX + footprint.right) >= mapPixelWidth ||
+        (centerY + footprint.down) >= mapPixelHeight
+      ) continue;
+
+      let fits = true;
+      for (let fy = minY; fy <= maxY && fits; fy += 1) {
+        for (let fx = minX; fx <= maxX; fx += 1) {
+          if (cells[fy * width + fx] === 0) {
+            fits = false;
+            break;
+          }
+        }
+      }
+      if (fits) passable[y * width + x] = 1;
+    }
+  }
+
+  return connectedMap(map, passable);
+}
