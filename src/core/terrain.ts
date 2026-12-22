@@ -184,7 +184,6 @@ export function generateNaturalTerrain(
 
   // Corridor width is kept in tile units so it does not balloon on large maps.
   const compactMap = width * height < 96 * 96;
-  const sizeScale = Math.sqrt((width * height) / (128 * 128));
   const primaryRouteHalfWidth = (6 / Math.max(width, height)) * 2;
   const secondaryRouteHalfWidth = (3.5 / Math.max(width, height)) * 2;
 
