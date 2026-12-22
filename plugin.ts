@@ -12,6 +12,10 @@ const LANDFORM_COLOURS: Record<string, string> = {
 const MAP_WIDTH = 128;
 const MAP_HEIGHT = 128;
 
+function waterLayoutForSeed(seed: number): "scattered" | "river" | "islands" {
+  return (["scattered", "river", "islands"] as const)[(seed >>> 0) % 3];
+}
+
 function renderTerrainPreview(
   canvas: HTMLCanvasElement | null,
   model: TerrainModel | null,
@@ -68,7 +72,12 @@ function openGeneratorDialog(
       MAP_WIDTH,
       MAP_HEIGHT,
       Number(seedInput.value),
-      { waterRatio: 0.07, ridgeRatio: 0.13, raisedRatio: 0.30 },
+      {
+        waterRatio: 0.07,
+        ridgeRatio: 0.13,
+        raisedRatio: 0.30,
+        waterLayout: waterLayoutForSeed(Number(seedInput.value)),
+      },
     );
     setModel(model);
     const counts = model.cells.reduce<Record<string, number>>((result, cell) => {
@@ -84,6 +93,7 @@ function openGeneratorDialog(
       "",
       `TERRAIN MODEL (${MAP_WIDTH} × ${MAP_HEIGHT})`,
       `Seed: ${seedInput.value}`,
+      `Water layout: ${waterLayoutForSeed(Number(seedInput.value))}`,
       "Water: " + percentage("water"),
       "Ground: " + percentage("ground"),
       "Raised: " + percentage("raised"),
