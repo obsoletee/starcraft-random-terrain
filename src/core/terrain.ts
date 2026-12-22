@@ -18,9 +18,13 @@ export interface TerrainModel {
   cells: TerrainCell[];
 }
 
+export type WaterLayout = "scattered" | "river" | "islands";
+
 export interface TerrainGenerationOptions {
   /** Target share of the map occupied by water. */
   waterRatio?: number;
+  /** Large-scale water geography. */
+  waterLayout?: WaterLayout;
   /** Target share of the map occupied by high ridges/cliffs. */
   ridgeRatio?: number;
   /** Target share of the map occupied by raised ground. */
@@ -64,6 +68,10 @@ export function generateNaturalTerrain(
   }
 
   const waterRatio = options.waterRatio ?? 0.07;
+  const waterLayout = options.waterLayout ?? "scattered";
+  if (!["scattered", "river", "islands"].includes(waterLayout)) {
+    throw new RangeError("waterLayout must be scattered, river or islands");
+  }
   const ridgeRatio = options.ridgeRatio ?? 0.13;
   const raisedRatio = options.raisedRatio ?? 0.30;
   for (const [name, ratio] of Object.entries({ waterRatio, ridgeRatio, raisedRatio })) {
@@ -217,8 +225,42 @@ export function generateNaturalTerrain(
           : rank >= raisedStart
             ? "raised"
             : "ground";
-    const landform: Landform =
-      onMainRoute || centralHub || onSecondaryRoute ? "ground" : rankedLandform;
+    // Large-scale water layouts are explicit geographic structures.
+    // River banks meander across the map; island mode creates several broad
+    // land masses separated by navigable channels. Unlike decorative puddles,
+    // these masks intentionally intersect the travel network.
+    let structuredWater = false;
+    if (waterLayout === "river") {
+      const riverCenter = 0.50 +
+        (routeNoise(ny * 3.1 + 17.4, 6.2, 0x3c6ef372) - 0.5) * 0.34 +
+        Math.sin(ny * Math.PI * 2.1 + 0.7) * 0.055;
+      const riverWidth = 0.035 +
+        0.012 * (0.5 + 0.5 * Math.sin(ny * Math.PI * 3.0 + 1.1));
+      const tributaryCenter = 0.5 +
+        (routeNoise(nx * 2.7 - 8.1, 4.4, 0xa54ff53a) - 0.5) * 0.24;
+      const tributaryWidth = 0.014;
+      structuredWater =
+        Math.abs(nx - riverCenter) <= riverWidth ||
+        (nx < 0.48 && Math.abs(ny - tributaryCenter) <= tributaryWidth &&
+          nx > 0.08 && nx < 0.48);
+    } else if (waterLayout === "islands") {
+      const islandCenters = [
+        [0.25, 0.27], [0.70, 0.25], [0.48, 0.72], [0.82, 0.76],
+      ] as const;
+      const nearestIsland = islandCenters.reduce((nearest, center) =>
+        Math.min(nearest, Math.hypot(
+          (nx - center[0]) * 1.0,
+          (ny - center[1]) * (width / Math.max(1, height)),
+        )), Number.POSITIVE_INFINITY);
+      const coastNoise = routeNoise(nx * 8.0 + 21.0, ny * 8.0 - 13.0, 0x510e527f);
+      const landRadius = 0.19 + (coastNoise - 0.5) * 0.075;
+      structuredWater = nearestIsland > landRadius;
+    }
+    const landform: Landform = structuredWater
+      ? "water"
+      : onMainRoute || centralHub || onSecondaryRoute
+        ? "ground"
+        : rankedLandform;
     const elevation = clamp01(elevationField[index]);
     const moisture = clamp01(moistureField[index]);
     cells[index] = {
