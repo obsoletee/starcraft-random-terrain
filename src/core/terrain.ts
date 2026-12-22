@@ -417,6 +417,8 @@ export function generateNaturalTerrain(
     }
   }
 
+  const bridgeWaterCellCount = bridgeWaterMask.reduce((sum, value) => sum + value, 0);
+  const effectiveWaterEnd = Math.max(0, waterEnd - bridgeWaterCellCount);
   const cells: TerrainCell[] = new Array(size);
   for (let index = 0; index < size; index += 1) {
     const x = index % width;
@@ -427,7 +429,7 @@ export function generateNaturalTerrain(
 
     const rank = rankByIndex[index];
     const rankedLandform: Landform =
-      rank < waterEnd
+      rank < effectiveWaterEnd
         ? "water"
         : rank >= ridgeStart
           ? "ridge"
