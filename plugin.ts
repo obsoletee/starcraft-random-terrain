@@ -383,9 +383,13 @@ function openGeneratorDialog(
               .sort((a, b) => a.width * a.height - b.width * b.height);
             const rampPlacements: Array<{ base: number; doodad: number; x: number; y: number }> = [];
             const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
-            const baseCenters = [
-              [0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78],
-            ] as const;
+            const compactMap = model.width * model.height < 96 * 96;
+            const baseCenters = compactMap
+              ? [[0.72, 0.5]] as const
+              : [[0.22, 0.22], [0.78, 0.22], [0.22, 0.78], [0.78, 0.78]] as const;
+            const bridgeLimit = Math.min(6, Math.max(1,
+              Math.floor((model.width * model.height) / (64 * 64)),
+            ));
             if (rampCandidates.length > 0) {
               api.document.edit("Place ramps at base plateaus", (tx) => {
                 for (let base = 0; base < baseCenters.length; base += 1) {
@@ -421,10 +425,10 @@ function openGeneratorDialog(
             if (bridgeCandidates.length > 0) {
               api.document.edit("Place bridges at route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
-                  if (bridgePlacements.length >= 3) break;
+                  if (bridgePlacements.length >= bridgeLimit) break;
                   const step = 2;
-                  for (let y = 0; y <= mapHeight - bridge.height && bridgePlacements.length < 3; y += step) {
-                    for (let x = 0; x <= mapWidth - bridge.width && bridgePlacements.length < 3; x += step) {
+                  for (let y = 0; y <= mapHeight - bridge.height && bridgePlacements.length < bridgeLimit; y += step) {
+                    for (let x = 0; x <= mapWidth - bridge.width && bridgePlacements.length < bridgeLimit; x += step) {
                       let waterCells = 0;
                       let routeWater = false;
                       for (let oy = 0; oy < bridge.height; oy += 1) {
