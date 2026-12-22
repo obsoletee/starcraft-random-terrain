@@ -184,3 +184,57 @@ describe("buildWalkabilityMap", () => {
     expect(() => buildWalkabilityMap([0], 2, 1, makeTileset())).toThrow(RangeError);
   });
 });
+
+
+import { analyzeNarrowPassages, type WalkabilityMap } from "../src/core/walkability.js";
+
+describe("analyzeNarrowPassages", () => {
+  const makeMap = (width: number, height: number, open: Array<[number, number]>): WalkabilityMap => {
+    const cells = new Uint8Array(width * height);
+    for (const [x, y] of open) cells[y * width + x] = 1;
+    return {
+      width: width / 4,
+      height: height / 4,
+      minitileWidth: width,
+      minitileHeight: height,
+      cells,
+      componentIds: new Int32Array(cells.length).fill(-1),
+      components: [],
+      walkableCount: open.length,
+      blockedCount: cells.length - open.length,
+      invalidTileCount: 0,
+    };
+  };
+
+  it("finds a one-minitile corridor and measures its clearance", () => {
+    const open: Array<[number, number]> = [];
+    for (let x = 1; x <= 5; x += 1) open.push([x, 3]);
+    const analysis = analyzeNarrowPassages(makeMap(7, 7, open), 1);
+    expect(analysis.narrowMinitileCount).toBe(5);
+    expect(analysis.narrowPassages).toHaveLength(1);
+    expect(analysis.narrowPassages[0]).toMatchObject({
+      size: 5,
+      minX: 1,
+      minY: 3,
+      maxX: 5,
+      maxY: 3,
+      minimumClearance: 1,
+      estimatedWidth: 1,
+    });
+  });
+
+  it("distinguishes a wider clearing from a one-cell choke", () => {
+    const open: Array<[number, number]> = [];
+    for (let y = 2; y <= 4; y += 1) {
+      for (let x = 2; x <= 4; x += 1) open.push([x, y]);
+    }
+    const analysis = analyzeNarrowPassages(makeMap(7, 7, open), 1);
+    expect(analysis.narrowMinitileCount).toBe(8);
+    expect(analysis.clearance[3 * 7 + 3]).toBe(2);
+  });
+
+  it("rejects invalid clearance thresholds", () => {
+    const map = makeMap(3, 3, [[1, 1]]);
+    expect(() => analyzeNarrowPassages(map, 0)).toThrow(RangeError);
+  });
+});
