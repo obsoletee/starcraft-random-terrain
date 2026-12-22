@@ -303,13 +303,32 @@ export function generateNaturalTerrain(
         (nx < 0.48 && Math.abs(ny - tributaryCenter) <= tributaryWidth &&
           nx > 0.08 && nx < 0.48);
     } else if (waterLayout === "islands") {
-      const nearestIsland = districts.reduce((nearest, center) =>
-        Math.min(nearest, Math.hypot(x - center.x, y - center.y)),
-        Number.POSITIVE_INFINITY);
-      const coastNoise = routeNoise(nx * 8.0 + 21.0, ny * 8.0 - 13.0, 0x510e527f);
       const localSpacing = Math.min(width / columns, height / rows);
-      const landRadius = localSpacing * 0.40 + (coastNoise - 0.5) * 5.5;
-      structuredWater = nearestIsland > landRadius;
+      let nearestLand = Number.POSITIVE_INFINITY;
+      for (let island = 0; island < districts.length; island += 1) {
+        const center = districts[island];
+        const dx = x - center.x;
+        const dy = y - center.y;
+        const angle = Math.atan2(dy, dx);
+        const coastA = routeNoise(
+          Math.cos(angle) * 2.7 + island * 3.1,
+          Math.sin(angle) * 2.7 - island * 1.9,
+          0x510e527f,
+        );
+        const coastB = routeNoise(
+          nx * 13.0 + island * 5.3,
+          ny * 13.0 - island * 2.7,
+          0x1f83d9ab,
+        );
+        const direction = 0.78 + coastA * 0.42;
+        const roughness = (coastB - 0.5) * 5.2;
+        const radius = localSpacing * (0.32 + (island % 3) * 0.025) * direction + roughness;
+        const distance = Math.hypot(dx, dy);
+        nearestLand = Math.min(nearestLand, distance - radius);
+      }
+      // Irregular coastlines and varied landmass sizes replace repeated circles.
+      // Route corridors may still cross the channels and become bridge targets.
+      structuredWater = nearestLand > 0;
     }
     // No player starts or base locations are prescribed. Terrain regions are
     // formed entirely from geography; raised areas remain naturally distributed.
