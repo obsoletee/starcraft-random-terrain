@@ -335,32 +335,9 @@ function openGeneratorDialog(
               .filter((doodad) => doodad.ramp)
               .sort((a, b) => a.width * a.height - b.width * b.height);
             const rampPlacements: Array<{ doodad: number; x: number; y: number }> = [];
-            const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
-            const bridgeDiagnostics = {
-              routeWaterCells: model.cells.filter((cell) => cell.route && cell.water).length,
-              footprintCandidates: 0,
-              bankAligned: 0,
-              placementRejected: 0,
-              placementAttempts: 0,
-              placementFailed: 0,
-            };
-            // Capture the exact CV5 mismatch pairs reported by scmJS. This
-            // tells us whether the bridge expects shoreline/cliff groups or
-            // simply a different flat terrain pair at each footprint cell.
-            const cv5MismatchCounts = new Map<string, number>();
-            const cv5MismatchByBridge = new Map<number, number>();
-            let isomBridgeRepairs = 0;
-            let isomBridgeRepairFailures = 0;
-            let bridgeRepairZeroRequirementCells = 0;
-            let bridgeRepairMissingTerrain = 0;
-            let bridgeRepairIneligibleTerrain = 0;
-            let bridgeRepairDiamondConflicts = 0;
-            let bridgeRepairEmptyPlans = 0;
-            const bridgeRequiredGroups = new Set<number>();
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
-            const bridgeLimit = featureLimit;
             const rampLimit = featureLimit;
             if (rampCandidates.length > 0) {
               api.document.edit("Place ramps at natural elevation transitions", (tx) => {
@@ -417,9 +394,6 @@ function openGeneratorDialog(
               placementFailed: 0,
               overlapRejected: 0,
             };
-            const featureLimit = Math.min(12, Math.max(1,
-              Math.floor((model.width * model.height) / (64 * 64)),
-            ));
             if (bridgeCandidates.length > 0) {
               api.document.edit("Place bridges over natural route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
