@@ -431,13 +431,15 @@ function openGeneratorDialog(
                         ? bridge.axes
                         : [bridge.width >= bridge.height ? "e" as const : "s" as const];
                       const crossesBanks = bridgeAxes.some((axis) => {
+                        // Match scmJS StretchAxis tile steps exactly: diagonal
+                        // axes advance two columns for each row, not one.
                         const deckVector = axis === "ne"
-                          ? { x: 1, y: -1 }
+                          ? { x: 2, y: -1 }
                           : axis === "se"
-                            ? { x: 1, y: 1 }
+                            ? { x: 2, y: 1 }
                             : axis === "s"
                               ? { x: 0, y: 1 }
-                              : { x: 1, y: 0 };
+                              : { x: 2, y: 0 };
                         const bankVector = { x: -deckVector.y, y: deckVector.x };
                         let minProjection = Number.POSITIVE_INFINITY;
                         let maxProjection = Number.NEGATIVE_INFINITY;
