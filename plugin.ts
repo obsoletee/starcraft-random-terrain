@@ -351,6 +351,12 @@ function openGeneratorDialog(
             const cv5MismatchByBridge = new Map<number, number>();
             let isomBridgeRepairs = 0;
             let isomBridgeRepairFailures = 0;
+            let bridgeRepairZeroRequirementCells = 0;
+            let bridgeRepairMissingTerrain = 0;
+            let bridgeRepairIneligibleTerrain = 0;
+            let bridgeRepairDiamondConflicts = 0;
+            let bridgeRepairEmptyPlans = 0;
+            const bridgeRequiredGroups = new Set<number>();
             const featureLimit = Math.min(12, Math.max(1,
               Math.floor((model.width * model.height) / (64 * 64)),
             ));
@@ -493,9 +499,19 @@ function openGeneratorDialog(
                           const ox = badIndex % bridge.width;
                           const oy = Math.floor(badIndex / bridge.width);
                           const requiredGroup = bridge.required[badIndex] ?? 0;
-                          if (requiredGroup === 0) continue;
+                          bridgeRequiredGroups.add(requiredGroup);
+                          if (requiredGroup === 0) {
+                            bridgeRepairZeroRequirementCells += 1;
+                            continue;
+                          }
                           const requiredTerrain = terrainForRequiredGroup(requiredGroup);
-                          if (!requiredTerrain || !requiredTerrain.buildable || requiredTerrain.height !== 0) {
+                          if (!requiredTerrain) {
+                            bridgeRepairMissingTerrain += 1;
+                            repairable = false;
+                            break;
+                          }
+                          if (!requiredTerrain.buildable || requiredTerrain.height !== 0) {
+                            bridgeRepairIneligibleTerrain += 1;
                             repairable = false;
                             break;
                           }
@@ -505,6 +521,7 @@ function openGeneratorDialog(
                           const key = `${diamond.x},${diamond.y}`;
                           const existing = repairs.get(key);
                           if (existing && existing.terrainId !== requiredTerrain.id) {
+                            bridgeRepairDiamondConflicts += 1;
                             repairable = false;
                             break;
                           }
@@ -527,6 +544,8 @@ function openGeneratorDialog(
                             }
                           }
                           isomBridgeRepairFailures += 1;
+                        } else if (canAttemptRepair && repairable && repairs.size === 0) {
+                          bridgeRepairEmptyPlans += 1;
                         }
                         if (verdict && scenarioBeforeBridges) {
                           for (const badIndex of badCells) {
@@ -635,6 +654,13 @@ function openGeneratorDialog(
               `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
               `ISOM bridge foundation repairs: ${isomBridgeRepairs}`,
               `ISOM bridge repair attempts rejected: ${isomBridgeRepairFailures}`,
+              `Bridge repair cells with no required group: ${bridgeRepairZeroRequirementCells}`,
+              `Bridge repair cells with no matching terrain: ${bridgeRepairMissingTerrain}`,
+              `Bridge repair cells with non-buildable / non-low terrain: ${bridgeRepairIneligibleTerrain}`,
+              `Bridge repair diamond conflicts: ${bridgeRepairDiamondConflicts}`,
+              `Bridge repair plans with no paintable cells: ${bridgeRepairEmptyPlans}`,
+              `Required CV5 groups encountered: ${[...bridgeRequiredGroups].sort((a, b) => a - b).join(", ") || "none"}`,
+              `Available flat terrain groups: ${types.map((terrain) => `${terrain.name}=${api.terrain.flatGroupOf(terrain.id)} (id ${terrain.id}, h${terrain.height}, ${terrain.buildable ? "buildable" : "restricted"})`).join("; ")}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
               ...[...cv5MismatchCounts.entries()]
