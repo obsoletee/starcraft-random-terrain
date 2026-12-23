@@ -660,6 +660,7 @@ function openGeneratorDialog(
               `Bridge repair diamond conflicts: ${bridgeRepairDiamondConflicts}`,
               `Bridge repair plans with no paintable cells: ${bridgeRepairEmptyPlans}`,
               `Required CV5 groups encountered: ${[...bridgeRequiredGroups].sort((a, b) => a - b).join(", ") || "none"}`,
+              `Required CV5 group metadata: ${[...bridgeRequiredGroups].sort((a, b) => a - b).map((group) => { const cv5 = loadedTileset?.tileset.groups[group]; return cv5 ? `#${group} index=${cv5.index} flags=0x${cv5.flags.toString(16)} buildability=0x${cv5.buildability.toString(16)} groundHeight=0x${cv5.groundHeight.toString(16)} edges=${cv5.edges.left}/${cv5.edges.top}/${cv5.edges.right}/${cv5.edges.bottom}` : `#${group} unavailable`; }).join("; ") || "none"}`,
               `Available flat terrain groups: ${types.map((terrain) => `${terrain.name}=${api.terrain.flatGroupOf(terrain.id)} (id ${terrain.id}, h${terrain.height}, ${terrain.buildable ? "buildable" : "restricted"})`).join("; ")}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
               "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
