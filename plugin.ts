@@ -394,16 +394,22 @@ function openGeneratorDialog(
                   bridgeTileset.tileset,
                 )
               : null;
-            const bridgeOptions = bridgeCandidates.map((doodad) => ({
-              id: doodad.id,
-              width: doodad.width,
-              height: doodad.height,
-              // Do not guess the deck orientation when the tileset provides
-              // no stretch axis. Unknown orientations are not safe to place.
-              axes: doodad.axes.filter((axis): axis is BridgeAxis =>
+            const bridgeOptions = bridgeCandidates.flatMap((doodad) => {
+              // placeDoodad stamps the fixed doodad and cannot receive a stretch
+              // axis. If the palette advertises multiple axes, the deck direction
+              // is ambiguous here, so skip that asset instead of guessing.
+              const axes = doodad.axes.filter((axis): axis is BridgeAxis =>
                 axis === "se" || axis === "ne" || axis === "e" || axis === "s",
-              ),
-            }));
+              );
+              return axes.length === 1
+                ? [{
+                    id: doodad.id,
+                    width: doodad.width,
+                    height: doodad.height,
+                    axes,
+                  }]
+                : [];
+            });
             const bridgePlanning = bridgeBaseWalkability
               ? planBridges(model, bridgeBaseWalkability, bridgeOptions, occupiedFeatureCells)
               : {
@@ -542,6 +548,7 @@ function openGeneratorDialog(
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y})`,
               ),
               `Bridge doodads available in Jungle palette: ${bridgeCandidates.length}`,
+              `Bridge doodads with one unambiguous deck axis: ${bridgeOptions.length}`,
               ...bridgeCandidates.slice(0, 8).map((doodad) =>
                 `  Candidate #${doodad.id}: ${doodad.name} (${doodad.width}×${doodad.height}), axes: ${String(doodad.axes ?? "none")}`,
               ),
