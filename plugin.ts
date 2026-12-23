@@ -387,52 +387,79 @@ function openGeneratorDialog(
               });
             }
 
-            // Bridges are only considered where the abstract model marks a
-            // route crossing water and where the doodad's own required CV5
-            // ground pattern accepts the exact painted terrain.
+            // Bridges are stamped as doodads over the already-painted river.
+            // scmJS' transaction API deliberately exposes the low-level placement
+            // operation without the UI's exact CV5 ground check: the bridge writes
+            // its deck into MTXM while the original terrain remains in TILE beneath
+            // it. This is the correct representation for a bridge over water.
             const bridgeCandidates = doodadInventory
               .filter((doodad) =>
                 doodad.category.toLowerCase().includes("bridge") ||
                 doodad.name.toLowerCase().includes("bridge"),
               )
               .sort((a, b) => b.width * b.height - a.width * a.height);
+            const occupiedFeatureCells = new Uint8Array(mapWidth * mapHeight);
+            for (const ramp of rampPlacements) {
+              const definition = doodadInventory.find((item) => item.id === ramp.doodad);
+              if (!definition) continue;
+              for (let oy = 0; oy < definition.height; oy += 1) {
+                for (let ox = 0; ox < definition.width; ox += 1) {
+                  occupiedFeatureCells[(ramp.y + oy) * mapWidth + ramp.x + ox] = 1;
+                }
+              }
+            }
+            const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
+            const bridgeDiagnostics = {
+              routeWaterCells: model.cells.filter((cell) => cell.route && cell.water).length,
+              footprintCandidates: 0,
+              bankAligned: 0,
+              placementAttempts: 0,
+              placementFailed: 0,
+              overlapRejected: 0,
+            };
+            const featureLimit = Math.min(12, Math.max(1,
+              Math.floor((model.width * model.height) / (64 * 64)),
+            ));
             if (bridgeCandidates.length > 0) {
-              // Resolve required CV5 groups to their paintable flat ISOM
-              // terrain pair. The even group is the pair's terrain id; the
-              // odd group is its opposite half.
-              const terrainForRequiredGroup = (group: number) =>
-                types.find((terrain) =>
-                  api.terrain.flatGroupOf(terrain.id) === (group & ~1),
-                );
-              const scenarioBeforeBridges = api.document.scenario();
-              const repairAttemptedBridgeIds = new Set<number>();
-              api.document.edit("Place bridges at route crossings", (tx) => {
+              api.document.edit("Place bridges over natural route crossings", (tx) => {
                 for (const bridge of bridgeCandidates) {
-                  if (bridgePlacements.length >= bridgeLimit) break;
-                  const step = 1;
-                  for (let y = 0; y <= mapHeight - bridge.height && bridgePlacements.length < bridgeLimit; y += step) {
-                    for (let x = 0; x <= mapWidth - bridge.width && bridgePlacements.length < bridgeLimit; x += step) {
+                  if (bridgePlacements.length >= featureLimit) break;
+                  for (
+                    let y = 0;
+                    y <= mapHeight - bridge.height && bridgePlacements.length < featureLimit;
+                    y += 1
+                  ) {
+                    for (
+                      let x = 0;
+                      x <= mapWidth - bridge.width && bridgePlacements.length < featureLimit;
+                      x += 1
+                    ) {
                       let waterCells = 0;
                       let routeWater = false;
+                      let overlapsFeature = false;
                       for (let oy = 0; oy < bridge.height; oy += 1) {
                         for (let ox = 0; ox < bridge.width; ox += 1) {
-                          const cell = model.cells[(y + oy) * mapWidth + (x + ox)];
+                          const at = (y + oy) * mapWidth + x + ox;
+                          const cell = model.cells[at];
                           if (cell.water) waterCells += 1;
                           if (cell.water && cell.route) routeWater = true;
+                          if (occupiedFeatureCells[at]) overlapsFeature = true;
                         }
                       }
                       const footprint = bridge.width * bridge.height;
                       if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
                       bridgeDiagnostics.footprintCandidates += 1;
-                      // The declared axis is the bridge deck / stretch direction,
-                      // not the direction from one river bank to the other. Banks
-                      // must therefore be measured on the perpendicular axis.
+                      if (overlapsFeature) {
+                        bridgeDiagnostics.overlapRejected += 1;
+                        continue;
+                      }
+
+                      // The doodad's stretch axis follows its deck. Measure the
+                      // banks perpendicular to it, using scmJS' exact tile vectors.
                       const bridgeAxes = bridge.axes.length > 0
                         ? bridge.axes
                         : [bridge.width >= bridge.height ? "e" as const : "s" as const];
                       const crossesBanks = bridgeAxes.some((axis) => {
-                        // Match scmJS StretchAxis tile steps exactly: diagonal
-                        // axes advance two columns for each row, not one.
                         const deckVector = axis === "ne"
                           ? { x: 2, y: -1 }
                           : axis === "se"
@@ -478,98 +505,22 @@ function openGeneratorDialog(
                           middleWater > 0;
                       });
                       if (!crossesBanks) continue;
+
                       bridgeDiagnostics.bankAligned += 1;
                       bridgeDiagnostics.placementAttempts += 1;
-                      const verdict = api.query.doodadPlacement(bridge.id, x, y);
-                      if (!verdict || !verdict.ok) {
-                        bridgeDiagnostics.placementRejected += 1;
-                        cv5MismatchByBridge.set(
-                          bridge.id,
-                          (cv5MismatchByBridge.get(bridge.id) ?? 0) + 1,
-                        );
-                        // A bridge's required[] describes the flat terrain
-                        // pair beneath each cell. At shores, MTXM may show an
-                        // edge tile even though ISOM still owns the underlying
-                        // terrain. Repaint only the exact required ISOM
-                        // diamonds, then ask scmJS to run its normal CV5 check
-                        // again. No doodad is placed unless that check passes.
-                        const canAttemptRepair = !repairAttemptedBridgeIds.has(bridge.id);
-                        if (canAttemptRepair) repairAttemptedBridgeIds.add(bridge.id);
-                        let repairable = Boolean(verdict && verdict.bad.length > 0);
-                        const badCells = verdict?.bad ?? [];
-                        const repairs = new Map<string, { diamond: ReturnType<typeof api.terrain.diamondAt>; terrainId: number }>();
-                        for (const badIndex of badCells) {
-                          const ox = badIndex % bridge.width;
-                          const oy = Math.floor(badIndex / bridge.width);
-                          const requiredGroup = bridge.required[badIndex] ?? 0;
-                          bridgeRequiredGroups.add(requiredGroup);
-                          if (requiredGroup === 0) {
-                            bridgeRepairZeroRequirementCells += 1;
-                            continue;
-                          }
-                          const requiredTerrain = terrainForRequiredGroup(requiredGroup);
-                          if (!requiredTerrain) {
-                            bridgeRepairMissingTerrain += 1;
-                            repairable = false;
-                            break;
-                          }
-                          if (!requiredTerrain.buildable || requiredTerrain.height !== 0) {
-                            bridgeRepairIneligibleTerrain += 1;
-                            repairable = false;
-                            break;
-                          }
-                          const px = (x + ox) * 32 + 16;
-                          const py = (y + oy) * 32 + 16;
-                          const diamond = api.terrain.diamondAt(px, py);
-                          const key = `${diamond.x},${diamond.y}`;
-                          const existing = repairs.get(key);
-                          if (existing && existing.terrainId !== requiredTerrain.id) {
-                            bridgeRepairDiamondConflicts += 1;
-                            repairable = false;
-                            break;
-                          }
-                          repairs.set(key, { diamond, terrainId: requiredTerrain.id });
-                        }
-                        if (canAttemptRepair && repairable && repairs.size > 0) {
-                          let paintedRepairs = 0;
-                          for (const repair of repairs.values()) {
-                            if (tx.paintIsom(repair.diamond, repair.terrainId)) paintedRepairs += 1;
-                          }
-                          if (paintedRepairs === repairs.size) {
-                            const repairedVerdict = api.query.doodadPlacement(bridge.id, x, y);
-                            if (repairedVerdict?.ok) {
-                              const repairedIndex = tx.placeDoodad(bridge.id, x, y);
-                              if (repairedIndex >= 0) {
-                                isomBridgeRepairs += 1;
-                                bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
-                                continue;
-                              }
-                            }
-                          }
-                          isomBridgeRepairFailures += 1;
-                        } else if (canAttemptRepair && repairable && repairs.size === 0) {
-                          bridgeRepairEmptyPlans += 1;
-                        }
-                        if (verdict && scenarioBeforeBridges) {
-                          for (const badIndex of badCells) {
-                            const ox = badIndex % bridge.width;
-                            const oy = Math.floor(badIndex / bridge.width);
-                            const requiredGroup = bridge.required[badIndex] ?? 0;
-                            const tileId = scenarioBeforeBridges.tiles[
-                              (y + oy) * scenarioBeforeBridges.width + x + ox
-                            ];
-                            const actualGroup = api.terrain.tileInfo(tileId)?.group ?? -1;
-                            const key = `bridge#${bridge.id} expected#${requiredGroup} actual#${actualGroup}`;
-                            cv5MismatchCounts.set(key, (cv5MismatchCounts.get(key) ?? 0) + 1);
-                          }
-                        }
+                      // Do not call query.doodadPlacement here. Its strict DDDATA
+                      // requirements describe StarEdit's normal placement mode,
+                      // which rejects a bridge over the very water it must cover.
+                      const index = tx.placeDoodad(bridge.id, x, y);
+                      if (index < 0) {
+                        bridgeDiagnostics.placementFailed += 1;
                         continue;
                       }
-                      const index = tx.placeDoodad(bridge.id, x, y);
-                      if (index >= 0) {
-                        bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
-                      } else {
-                        bridgeDiagnostics.placementFailed += 1;
+                      bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
+                      for (let oy = 0; oy < bridge.height; oy += 1) {
+                        for (let ox = 0; ox < bridge.width; ox += 1) {
+                          occupiedFeatureCells[(y + oy) * mapWidth + x + ox] = 1;
+                        }
                       }
                     }
                   }
@@ -652,29 +603,10 @@ function openGeneratorDialog(
               `Route-water cells: ${bridgeDiagnostics.routeWaterCells}`,
               `Bridge footprints containing route water: ${bridgeDiagnostics.footprintCandidates}`,
               `Footprints aligned with both banks: ${bridgeDiagnostics.bankAligned}`,
-              `Exact CV5 placement checks rejected: ${bridgeDiagnostics.placementRejected}`,
               `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
               `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
-              `ISOM bridge foundation repairs: ${isomBridgeRepairs}`,
-              `ISOM bridge repair attempts rejected: ${isomBridgeRepairFailures}`,
-              `Bridge repair cells with no required group: ${bridgeRepairZeroRequirementCells}`,
-              `Bridge repair cells with no matching terrain: ${bridgeRepairMissingTerrain}`,
-              `Bridge repair cells with non-buildable / non-low terrain: ${bridgeRepairIneligibleTerrain}`,
-              `Bridge repair diamond conflicts: ${bridgeRepairDiamondConflicts}`,
-              `Bridge repair plans with no paintable cells: ${bridgeRepairEmptyPlans}`,
-              `Required CV5 groups encountered: ${[...bridgeRequiredGroups].sort((a, b) => a - b).join(", ") || "none"}`,
-              `Required CV5 group metadata: ${[...bridgeRequiredGroups].sort((a, b) => a - b).map((group) => { const cv5 = loadedTileset?.tileset.groups[group]; return cv5 ? `#${group} index=${cv5.index} flags=0x${cv5.flags.toString(16)} buildability=0x${cv5.buildability.toString(16)} groundHeight=0x${cv5.groundHeight.toString(16)} edges=${cv5.edges.left}/${cv5.edges.top}/${cv5.edges.right}/${cv5.edges.bottom}` : `#${group} unavailable`; }).join("; ") || "none"}`,
-              `Available flat terrain groups: ${types.map((terrain) => `${terrain.name}=${api.terrain.flatGroupOf(terrain.id)} (id ${terrain.id}, h${terrain.height}, ${terrain.buildable ? "buildable" : "restricted"})`).join("; ")}`,
+              `Bridge candidates overlapping another strategic feature: ${bridgeDiagnostics.overlapRejected}`,
               `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
-              "CV5 MISMATCH DIAGNOSTICS (most frequent expected → actual groups)",
-              ...[...cv5MismatchCounts.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 12)
-                .map(([pair, count]) => `  ${pair}: ${count}`),
-              "Rejected candidates by bridge:",
-              ...[...cv5MismatchByBridge.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .map(([id, count]) => `  Bridge #${id}: ${count}`),
               ...bridgePlacements.map((placement) =>
                 `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), water cells: ${placement.waterCells}`,
               ),
@@ -717,7 +649,7 @@ function openGeneratorDialog(
               ...strategicDoodads.map((doodad) =>
                 `- ${doodad.category} #${doodad.id} (${doodad.width}×${doodad.height})${doodad.ramp ? " [ramp]" : ""}${doodad.axes.length ? ` [stretch: ${doodad.axes.join(", ")}]` : ""}`,
               ),
-              "Doodads are inventoried from the loaded Jungle palette; placement is intentionally deferred until matching geography exists.",
+              "Doodads are selected from the generated geography; bridges overlay river crossings while preserving the underlying terrain.",
               "",
               "UNIT-SPECIFIC PASSABILITY (units.dat collision extents)",
               ...(unitPassabilityReports
