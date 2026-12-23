@@ -424,25 +424,26 @@ function openGeneratorDialog(
                       const footprint = bridge.width * bridge.height;
                       if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
                       bridgeDiagnostics.footprintCandidates += 1;
-                      // A bridge can span the crossing horizontally, vertically,
-                      // or diagonally. Use the doodad's declared stretch axis instead
-                      // of guessing from its bounding-box aspect ratio.
+                      // The declared axis is the bridge deck / stretch direction,
+                      // not the direction from one river bank to the other. Banks
+                      // must therefore be measured on the perpendicular axis.
                       const bridgeAxes = bridge.axes.length > 0
                         ? bridge.axes
                         : [bridge.width >= bridge.height ? "e" as const : "s" as const];
                       const crossesBanks = bridgeAxes.some((axis) => {
-                        const axisVector = axis === "ne"
+                        const deckVector = axis === "ne"
                           ? { x: 1, y: -1 }
                           : axis === "se"
                             ? { x: 1, y: 1 }
                             : axis === "s"
                               ? { x: 0, y: 1 }
                               : { x: 1, y: 0 };
+                        const bankVector = { x: -deckVector.y, y: deckVector.x };
                         let minProjection = Number.POSITIVE_INFINITY;
                         let maxProjection = Number.NEGATIVE_INFINITY;
                         for (let oy = 0; oy < bridge.height; oy += 1) {
                           for (let ox = 0; ox < bridge.width; ox += 1) {
-                            const projection = ox * axisVector.x + oy * axisVector.y;
+                            const projection = ox * bankVector.x + oy * bankVector.y;
                             minProjection = Math.min(minProjection, projection);
                             maxProjection = Math.max(maxProjection, projection);
                           }
@@ -455,7 +456,7 @@ function openGeneratorDialog(
                         let farSamples = 0;
                         for (let oy = 0; oy < bridge.height; oy += 1) {
                           for (let ox = 0; ox < bridge.width; ox += 1) {
-                            const projection = ox * axisVector.x + oy * axisVector.y;
+                            const projection = ox * bankVector.x + oy * bankVector.y;
                             const cell = model.cells[(y + oy) * mapWidth + x + ox];
                             if (projection <= minProjection + span * 0.18) {
                               nearSamples += 1;
