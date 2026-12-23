@@ -1,4 +1,5 @@
 import type { PluginApi } from "@scm-js/plugin-api";
+import { bridgeDeckIsConnected, planBridges, type BridgeAxis, type BridgePlan } from "./src/core/bridges.js";
 import { generateNaturalTerrain, type TerrainModel } from "./src/core/terrain.js";
 import { analyzeNarrowPassages, buildUnitPassabilityMap, buildWalkabilityMap } from "./src/core/walkability.js";
 
@@ -364,11 +365,8 @@ function openGeneratorDialog(
               });
             }
 
-            // Bridges are stamped as doodads over the already-painted river.
-            // scmJS' transaction API deliberately exposes the low-level placement
-            // operation without the UI's exact CV5 ground check: the bridge writes
-            // its deck into MTXM while the original terrain remains in TILE beneath
-            // it. This is the correct representation for a bridge over water.
+            // Plan bridges against the real pre-bridge VF4 map. A valid crossing
+            // must join two currently disconnected walkable regions.
             const bridgeCandidates = doodadInventory
               .filter((doodad) =>
                 doodad.category.toLowerCase().includes("bridge") ||
@@ -385,134 +383,107 @@ function openGeneratorDialog(
                 }
               }
             }
-            const bridgePlacements: Array<{ doodad: number; x: number; y: number; waterCells: number }> = [];
-            const bridgeDiagnostics = {
-              routeWaterCells: model.cells.filter((cell) => cell.route && cell.water).length,
-              footprintCandidates: 0,
-              bankAligned: 0,
-              placementAttempts: 0,
-              placementFailed: 0,
-              overlapRejected: 0,
-            };
-            if (bridgeCandidates.length > 0) {
-              api.document.edit("Place bridges over natural route crossings", (tx) => {
-                for (const bridge of bridgeCandidates) {
-                  if (bridgePlacements.length >= featureLimit) break;
-                  for (
-                    let y = 0;
-                    y <= mapHeight - bridge.height && bridgePlacements.length < featureLimit;
-                    y += 1
-                  ) {
-                    for (
-                      let x = 0;
-                      x <= mapWidth - bridge.width && bridgePlacements.length < featureLimit;
-                      x += 1
-                    ) {
-                      let waterCells = 0;
-                      let routeWater = false;
-                      let overlapsFeature = false;
-                      for (let oy = 0; oy < bridge.height; oy += 1) {
-                        for (let ox = 0; ox < bridge.width; ox += 1) {
-                          const at = (y + oy) * mapWidth + x + ox;
-                          const cell = model.cells[at];
-                          if (cell.water) waterCells += 1;
-                          if (cell.water && cell.route) routeWater = true;
-                          if (occupiedFeatureCells[at]) overlapsFeature = true;
-                        }
-                      }
-                      const footprint = bridge.width * bridge.height;
-                      if (!routeWater || waterCells < Math.max(2, Math.floor(footprint * 0.12))) continue;
-                      bridgeDiagnostics.footprintCandidates += 1;
-                      if (overlapsFeature) {
-                        bridgeDiagnostics.overlapRejected += 1;
-                        continue;
-                      }
 
-                      // The doodad's stretch axis follows its deck. Measure the
-                      // banks perpendicular to it, using scmJS' exact tile vectors.
-                      const bridgeAxes = bridge.axes.length > 0
-                        ? bridge.axes
-                        : [bridge.width >= bridge.height ? "e" as const : "s" as const];
-                      const crossesBanks = bridgeAxes.some((axis) => {
-                        const deckVector = axis === "ne"
-                          ? { x: 2, y: -1 }
-                          : axis === "se"
-                            ? { x: 2, y: 1 }
-                            : axis === "s"
-                              ? { x: 0, y: 1 }
-                              : { x: 2, y: 0 };
-                        const bankVector = { x: -deckVector.y, y: deckVector.x };
-                        let minProjection = Number.POSITIVE_INFINITY;
-                        let maxProjection = Number.NEGATIVE_INFINITY;
-                        for (let oy = 0; oy < bridge.height; oy += 1) {
-                          for (let ox = 0; ox < bridge.width; ox += 1) {
-                            const projection = ox * bankVector.x + oy * bankVector.y;
-                            minProjection = Math.min(minProjection, projection);
-                            maxProjection = Math.max(maxProjection, projection);
-                          }
-                        }
-                        const span = Math.max(1, maxProjection - minProjection);
-                        let nearBank = 0;
-                        let farBank = 0;
-                        let middleWater = 0;
-                        let nearSamples = 0;
-                        let farSamples = 0;
-                        for (let oy = 0; oy < bridge.height; oy += 1) {
-                          for (let ox = 0; ox < bridge.width; ox += 1) {
-                            const projection = ox * bankVector.x + oy * bankVector.y;
-                            const cell = model.cells[(y + oy) * mapWidth + x + ox];
-                            if (projection <= minProjection + span * 0.18) {
-                              nearSamples += 1;
-                              if (!cell.water) nearBank += 1;
-                            } else if (projection >= maxProjection - span * 0.18) {
-                              farSamples += 1;
-                              if (!cell.water) farBank += 1;
-                            } else if (cell.water) {
-                              middleWater += 1;
-                            }
-                          }
-                        }
-                        return nearSamples > 0 &&
-                          farSamples > 0 &&
-                          nearBank / nearSamples >= 0.2 &&
-                          farBank / farSamples >= 0.2 &&
-                          middleWater > 0;
-                      });
-                      if (!crossesBanks) continue;
+            const bridgeBaseScenario = api.document.scenario();
+            const bridgeTileset = api.tileset.raw();
+            const bridgeBaseWalkability = bridgeBaseScenario && bridgeTileset
+              ? buildWalkabilityMap(
+                  bridgeBaseScenario.tiles,
+                  bridgeBaseScenario.width,
+                  bridgeBaseScenario.height,
+                  bridgeTileset.tileset,
+                )
+              : null;
+            const bridgeOptions = bridgeCandidates.map((doodad) => ({
+              id: doodad.id,
+              width: doodad.width,
+              height: doodad.height,
+              // Do not guess the deck orientation when the tileset provides
+              // no stretch axis. Unknown orientations are not safe to place.
+              axes: doodad.axes.filter((axis): axis is BridgeAxis =>
+                axis === "se" || axis === "ne" || axis === "e" || axis === "s",
+              ),
+            }));
+            const bridgePlanning = bridgeBaseWalkability
+              ? planBridges(model, bridgeBaseWalkability, bridgeOptions, occupiedFeatureCells)
+              : {
+                  plans: [],
+                  routeWaterCells: model.cells.filter((cell) => cell.route && cell.water).length,
+                  crossings: 0,
+                  validPositions: 0,
+                };
 
-                      bridgeDiagnostics.bankAligned += 1;
-                      bridgeDiagnostics.placementAttempts += 1;
-                      // Do not call query.doodadPlacement here. Its strict DDDATA
-                      // requirements describe StarEdit's normal placement mode,
-                      // which rejects a bridge over the very water it must cover.
-                      const index = tx.placeDoodad(bridge.id, x, y);
-                      if (index < 0) {
-                        bridgeDiagnostics.placementFailed += 1;
-                        continue;
-                      }
-                      bridgePlacements.push({ doodad: bridge.id, x, y, waterCells });
-                      for (let oy = 0; oy < bridge.height; oy += 1) {
-                        for (let ox = 0; ox < bridge.width; ox += 1) {
-                          occupiedFeatureCells[(y + oy) * mapWidth + x + ox] = 1;
-                        }
-                      }
-                    }
+            const bridgePlacements: Array<{
+              doodad: number;
+              x: number;
+              y: number;
+              waterCells: number;
+              recordIndex: number;
+              plan: BridgePlan;
+            }> = [];
+            let bridgePlacementFailures = 0;
+            let removedBridgeCount = 0;
+
+            if (bridgePlanning.plans.length > 0) {
+              api.document.edit("Place bridges only at verified route crossings", (tx) => {
+                for (const plan of bridgePlanning.plans) {
+                  const index = tx.placeDoodad(plan.doodadId, plan.x, plan.y);
+                  if (index < 0) {
+                    bridgePlacementFailures += 1;
+                    continue;
                   }
+                  bridgePlacements.push({
+                    doodad: plan.doodadId,
+                    x: plan.x,
+                    y: plan.y,
+                    waterCells: plan.waterCells,
+                    recordIndex: index,
+                    plan,
+                  });
                 }
               });
             }
 
+            // Placement is not considered successful until the resulting MTXM
+            // and VF4 prove that the deck connects both approaches. Remove any
+            // bridge whose actual walkability does not match the terrain plan.
+            const readCurrentWalkability = () => {
+              const scenario = api.document.scenario();
+              const tileset = api.tileset.raw();
+              return scenario && tileset
+                ? buildWalkabilityMap(
+                    scenario.tiles,
+                    scenario.width,
+                    scenario.height,
+                    tileset.tileset,
+                  )
+                : null;
+            };
+            let walkability = readCurrentWalkability();
+            for (let pass = 0; pass < bridgePlacements.length && walkability; pass += 1) {
+              const rejected = bridgePlacements.filter(
+                (placement) => !bridgeDeckIsConnected(walkability!, placement.plan),
+              );
+              if (rejected.length === 0) break;
+
+              api.document.edit("Remove bridges without a continuous VF4 deck", (tx) => {
+                tx.removeDoodads(rejected.map((placement) => placement.recordIndex));
+              });
+              const rejectedIndices = new Set(rejected.map((placement) => placement.recordIndex));
+              bridgePlacements.splice(
+                0,
+                bridgePlacements.length,
+                ...bridgePlacements.filter((placement) => !rejectedIndices.has(placement.recordIndex)),
+              );
+              removedBridgeCount += rejected.length;
+              walkability = readCurrentWalkability();
+            }
+
+            const verifiedBridgeCount = bridgePlacements.length;
+
             const report = await api.terrain.checkIsom();
-            const liveScenario = api.document.scenario();
-            const loadedTileset = api.tileset.raw();
-            const walkability = liveScenario && loadedTileset
-              ? buildWalkabilityMap(
-                  liveScenario.tiles,
-                  liveScenario.width,
-                  liveScenario.height,
-                  loadedTileset.tileset,
-                )
-              : null;
+            const finalWalkability = readCurrentWalkability();
+            walkability = finalWalkability;
             const passageAnalysis = walkability ? analyzeNarrowPassages(walkability, 2) : null;
             const narrowestPassage = passageAnalysis?.narrowPassages.reduce(
               (narrowest, passage) => Math.min(narrowest, passage.estimatedWidth),
@@ -574,15 +545,17 @@ function openGeneratorDialog(
               ...bridgeCandidates.slice(0, 8).map((doodad) =>
                 `  Candidate #${doodad.id}: ${doodad.name} (${doodad.width}×${doodad.height}), axes: ${String(doodad.axes ?? "none")}`,
               ),
-              `Route-water cells: ${bridgeDiagnostics.routeWaterCells}`,
-              `Bridge footprints containing route water: ${bridgeDiagnostics.footprintCandidates}`,
-              `Footprints aligned with both banks: ${bridgeDiagnostics.bankAligned}`,
-              `Bridge placement attempts: ${bridgeDiagnostics.placementAttempts}`,
-              `Bridge placements returning failure: ${bridgeDiagnostics.placementFailed}`,
-              `Bridge candidates overlapping another strategic feature: ${bridgeDiagnostics.overlapRejected}`,
-              `Bridge doodads placed at route-water crossings: ${bridgePlacements.length}`,
+              `Route-water cells: ${bridgePlanning.routeWaterCells}`,
+              `Distinct route-water crossings: ${bridgePlanning.crossings}`,
+              `Bridge positions passing both-bank and approach checks: ${bridgePlanning.validPositions}`,
+              `Bridge placement failures: ${bridgePlacementFailures}`,
+              `Bridges removed after actual VF4 deck validation: ${removedBridgeCount}`,
+              `Verified bridge doodads: ${verifiedBridgeCount}`,
+              ...(verifiedBridgeCount === 0
+                ? ["  No bridge was placed: no candidate proved a continuous, gameplay-relevant crossing."]
+                : []),
               ...bridgePlacements.map((placement) =>
-                `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), water cells: ${placement.waterCells}`,
+                `  Doodad #${placement.doodad} at (${placement.x}, ${placement.y}), axis: ${placement.plan.axis}, route-water cells: ${placement.waterCells}`,
               ),
               `ISOM diamonds: ${diamonds.length}`,
               `Painted: ${counters.painted}`,
